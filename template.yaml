@@ -1,0 +1,244 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  DSQL Application with Migration
+
+Parameters:
+  Environment:
+    Type: String
+    Description: Deployment environment (e.g., dev, stg, prd, or personal)
+    Default: dev
+
+  DeploymentVersion:
+    Type: String
+    Default: "auto"
+    Description: Auto-generated timestamp to trigger migration on every deployment
+
+Mappings:
+  EnvMap:
+    Fn::Transform:
+      Name: 'AWS::Include'
+      Parameters:
+        Location: ./samconfig/envmap.yaml
+
+Globals:
+  Function:
+    Timeout: 45
+    MemorySize: 256
+    Runtime: python3.13
+    Architectures:
+      - arm64
+    Tracing: Active  # X-Ray tracing enabled
+    Layers:
+      - !Sub arn:aws:lambda:${AWS::Region}:017000801446:layer:AWSLambdaPowertoolsPythonV3-python313-arm64:18
+      - !Ref CommonLayer
+    Tags:
+      Environment: !Ref Environment
+    Environment:
+      Variables:
+        ENVIRONMENT: !Ref Environment
+        STACK_NAME: !Ref AWS::StackName
+        AWS_ACCOUNT_ID: !Ref AWS::AccountId
+        # Lambda Powertools
+        POWERTOOLS_SERVICE_NAME: !Sub "${AWS::StackName}"
+        POWERTOOLS_METRICS_NAMESPACE: !Sub "${AWS::StackName}-metrics"
+        LOG_LEVEL: !FindInMap [EnvMap, !Ref Environment, LogLevel]
+        # DSQL Connection (overridden per function if needed)
+        DSQL_CLUSTER_ENDPOINT: !Sub "${DSQLCluster.Identifier}.dsql.${AWS::Region}.on.aws"
+        DSQL_CLUSTER_ARN: !GetAtt DSQLCluster.ResourceArn
+
+Resources:
+  ######### AWS::Custom Resource ########
+  DBMigrationTrigger:
+    Type: Custom::DBMigration
+    DependsOn:
+      - DSQLCluster
+      - DBMigrationSchedulerRole
+    Properties:
+      ServiceToken: !GetAtt DBMigrationFunction.Arn
+      DeploymentVersion: !Ref DeploymentVersion  # トリガー用パラメータ, 毎回異なる値を渡すことでマイグレーションを実行
+
+  ######## AWS::Serverless::Api ########
+  RestApiV1:
+    Type: AWS::Serverless::Api
+    DependsOn: DBMigrationTrigger # DBマイグレーション完了後にアプリケーションをデプロイするため
+    Properties:
+      Name: !Sub "${AWS::StackName}-api"
+      StageName: v1
+      TracingEnabled: true
+      AccessLogSetting:
+        DestinationArn: !GetAtt ApiV1AccessLogGroup.Arn
+        Format: '$context.requestId $context.extendedRequestId $context.identity.sourceIp $context.requestTime $context.httpMethod $context.routeKey $context.status $context.protocol $context.responseLength'
+      MethodSettings:
+        - ResourcePath: "/*"
+          HttpMethod: "*"
+          LoggingLevel: !FindInMap [EnvMap, !Ref Environment, LogLevel]
+          DataTraceEnabled: true
+          MetricsEnabled: true
+
+  ######## AWS::Serverless::LayerVersion ########
+  CommonLayer:
+    Type: AWS::Serverless::LayerVersion
+    Properties:
+      LayerName: !Sub "${AWS::StackName}-common-layer"
+      ContentUri: src/layers/common/
+      CompatibleRuntimes:
+        - python3.13
+      CompatibleArchitectures:
+        - arm64
+      RetentionPolicy: Delete
+    Metadata:
+      BuildMethod: python3.13
+      BuildArchitecture: arm64
+
+  ######## AWS::DSQL::Cluster ########
+  DSQLCluster:
+    Type: AWS::DSQL::Cluster
+    Properties:
+      DeletionProtectionEnabled: !FindInMap [EnvMap, !Ref Environment, DeletionProtectionEnabled]
+      Tags:
+        - Key: Name
+          Value: !Sub "${AWS::StackName}-dsql-cluster"
+
+  ######## AWS::Serverless::Function ########
+  DBMigrationFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "${AWS::StackName}-DBMigrationFunction"
+      CodeUri: src/functions/infrastructure/db_migration/
+      Handler: app.lambda_handler
+      Timeout: 300  # Lambdaの上限は900秒まで設定可能、それに収まらないケースはGitHub Actionsの方がおすすめ
+      MemorySize: 512
+      Description: Database migration handler with forward-only SQL migrations
+      Policies:
+        - Statement:
+          - Effect: Allow
+            Action:
+              - dsql:DbConnect
+              - dsql:DbConnectAdmin
+            Resource: !GetAtt DSQLCluster.ResourceArn
+          - Effect: Allow
+            Action:
+              - scheduler:CreateSchedule
+              - scheduler:DeleteSchedule
+              - scheduler:GetSchedule
+            Resource: !Sub "arn:aws:scheduler:${AWS::Region}:${AWS::AccountId}:schedule/default/${AWS::StackName}-*"
+          - Effect: Allow
+            Action:
+              - iam:PassRole
+            Resource: !Sub "arn:aws:iam::${AWS::AccountId}:role/${AWS::StackName}-DBMigrationSchedulerRole"
+      Environment:
+        Variables:
+          MIGRATION_FUNCTION_NAME: !Sub "${AWS::StackName}-DBMigrationFunction"
+          SCHEDULER_ROLE_ARN: !Sub "arn:aws:iam::${AWS::AccountId}:role/${AWS::StackName}-DBMigrationSchedulerRole"
+          MIGRATION_FAIL_SAFE: !FindInMap [EnvMap, !Ref Environment, MigrationFailSafe]
+
+  WebApiFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: DBMigrationTrigger
+    Properties:
+      FunctionName: !Sub "${AWS::StackName}-WebApiFunction"
+      CodeUri: src/functions/api/web-api/
+      Handler: app.lambda_handler
+      Description: Web API handler with Lambda Powertools
+      Policies:
+        - Statement:
+          - Effect: Allow
+            Action:
+              - dsql:DbConnect
+              - dsql:DbConnectAdmin
+            Resource: !GetAtt DSQLCluster.ResourceArn
+      Events:
+        ApiEvents:
+          Type: Api
+          Properties:
+            RestApiId: !Ref RestApiV1
+            Path: /{environment}/{proxy+}
+            Method: ANY
+        HelloApi:
+          Type: Api
+          Properties:
+            RestApiId: !Ref RestApiV1
+            Path: /{environment}/hello
+            Method: get
+        HealthApi:
+          Type: Api
+          Properties:
+            RestApiId: !Ref RestApiV1
+            Path: /{environment}/health
+            Method: get
+
+  ######### AWS::IAM::Role ########
+  DBMigrationSchedulerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${AWS::StackName}-DBMigrationSchedulerRole"
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: scheduler.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                'aws:SourceAccount': !Ref AWS::AccountId
+      Policies:
+        - PolicyName: InvokeLambdaPolicy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - lambda:InvokeFunction
+                Resource: !Sub "arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:${AWS::StackName}-DBMigrationFunction"
+
+  ######### AWS::Logs::LogGroup ########
+  DBMigrationFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${DBMigrationFunction}"
+      RetentionInDays: !FindInMap [EnvMap, !Ref Environment, LogRetentionDays]
+
+  WebApiFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${WebApiFunction}"
+      RetentionInDays: !FindInMap [EnvMap, !Ref Environment, LogRetentionDays]
+
+  ApiV1AccessLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    Properties:
+      LogGroupName: !Sub "/aws/apigateway/${RestApiV1}"
+      RetentionInDays: !FindInMap [EnvMap, !Ref Environment, LogRetentionDays]
+
+Outputs:
+  # DSQL Cluster
+  DSQLClusterEndpoint:
+    Description: Aurora DSQL Cluster Endpoint
+    Value: !Sub "${DSQLCluster.Identifier}.dsql.${AWS::Region}.on.aws"
+    Export:
+      Name: !Sub "${AWS::StackName}-DSQLEndpoint"
+
+  DSQLClusterArn:
+    Description: Aurora DSQL Cluster ARN
+    Value: !GetAtt DSQLCluster.ResourceArn
+    Export:
+      Name: !Sub "${AWS::StackName}-DSQLArn"
+
+  # API Gateway
+  HelloApiUrl:
+    Description: Hello API endpoint URL
+    Value: !Sub "https://${RestApiV1}.execute-api.${AWS::Region}.amazonaws.com/v1/${Environment}/hello"
+
+  HealthApiUrl:
+    Description: Health check endpoint URL
+    Value: !Sub "https://${RestApiV1}.execute-api.${AWS::Region}.amazonaws.com/v1/${Environment}/health"
+
+  ApiStageName:
+    Description: API Gateway Stage Name
+    Value: v1
+

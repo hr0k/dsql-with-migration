@@ -1,0 +1,25 @@
+services:
+  # PostgreSQL マイグレーションSQLの手動テスト用
+  # Aurora DSQL は postgres 互換だが、細かい挙動が異なるためあくまでローカル簡易確認用
+  postgres:
+    image: postgres:16-alpine
+    container_name: dsql-local-postgres
+    environment:
+      POSTGRES_DB: dsql_local
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      # SQLの事前検証用にマイグレーションファイルをマウントする
+      - ./src/functions/infrastructure/db_migration/migrations:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  postgres_data:
+    driver: local

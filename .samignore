@@ -1,0 +1,47 @@
+# SAM build exclusions
+# .envファイルはLambdaパッケージに含めない（環境変数はCloudFormationで設定）
+.env
+.env.*
+
+# Development files
+.venv/
+venv/
+*.pyc
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+htmlcov/
+.coverage
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Git
+.git/
+.gitignore
+
+# Documentation
+README.md
+*.md
+
+# Tests
+tests/
+test_*.py
+conftest.py
+
+# CI/CD
+.github/
+mise.toml
+
+# AWS
+.aws-sam/
+samconfig/
+scripts/
+
+# Docker
+docker-compose.yml
+Dockerfile

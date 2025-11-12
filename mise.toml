@@ -1,0 +1,551 @@
+# Mise configuration for dsql-with-migration project
+# https://mise.jdx.dev/configuration.html
+
+[tools]
+python = "3.13"
+"npm:@anthropic-ai/claude-code" = "latest"
+
+[env]
+# Python環境変数
+PYTHONPATH = "{{config_root}}/src"
+
+# .envファイルを読み込み（後から読み込むことで.envの値が優先される）
+_.file = ".env"
+
+# 環境構築タスク
+[tasks.setup]
+description = "Setup development environment with venv"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+
+echo "📦 Setting up development environment..."
+
+# venvディレクトリが既にあれば削除
+if [ -d ".venv" ]; then
+    echo "Removing existing .venv..."
+    rm -rf .venv
+fi
+
+# 仮想環境を作成
+echo "Creating virtual environment..."
+python -m venv .venv
+
+# 仮想環境をアクティベート
+source .venv/bin/activate
+
+# pipをアップグレード
+echo "Upgrading pip..."
+pip install --upgrade pip
+
+# 開発依存関係をインストール
+echo "Installing development dependencies..."
+pip install -e ".[dev,test]"
+
+echo "✅ Development environment setup complete!"
+echo ""
+echo "To activate the virtual environment, run:"
+echo "  source .venv/bin/activate"
+'''
+
+[tasks.setup-ci]
+description = "Setup CI environment (no venv)"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+
+echo "📦 Setting up CI environment..."
+
+# pipをアップグレード
+pip install --upgrade pip
+
+# 開発依存関係をインストール
+pip install -e ".[dev,test]"
+
+echo "✅ CI environment setup complete!"
+'''
+
+# テストタスク
+[tasks.test]
+description = "Run all tests"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+
+echo "🧪 Running all tests..."
+.venv/bin/pytest "$@"
+'''
+
+[tasks.test-unit]
+description = "Run unit tests only"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+
+echo "🧪 Running unit tests..."
+.venv/bin/pytest "$@"
+'''
+
+[tasks.test-cov]
+description = "Run tests with coverage"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+
+echo "🧪 Running tests with coverage..."
+.venv/bin/pytest --cov=src --cov-report=html --cov-report=term "$@"
+echo ""
+echo "Coverage report generated in htmlcov/index.html"
+'''
+
+# デプロイタスク
+[tasks.deploy]
+description = "Deploy to environment (usage: mise run deploy <env>)"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+
+./scripts/deploy.sh "$@"
+'''
+
+[tasks.sync]
+description = "Sync code changes once (usage: mise run sync <env>)"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+
+./scripts/sync.sh "$@"
+'''
+
+[tasks.sync-watch]
+description = "Sync and watch for file changes (usage: mise run sync-watch <env>)"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+
+./scripts/sync.sh "$@" --watch
+'''
+
+[tasks.dsql-token]
+description = "Generate DSQL auth token for DBeaver (usage: mise run dsql-token <env>)"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [ $# -eq 0 ]; then
+    echo "❌ Error: Environment name required"
+    echo ""
+    echo "Usage: mise run dsql-token <environment>"
+    echo ""
+    echo "Examples:"
+    echo "  mise run dsql-token dev"
+    echo "  mise run dsql-token stg"
+    echo ""
+    echo "Available environments:"
+    ls -1 samconfig/*.toml 2>/dev/null | xargs -n 1 basename | sed 's/.toml$//' | sed 's/^/  /'
+    exit 1
+fi
+
+ENV=$1
+DIRNAME=$(basename "$(pwd)")
+STACK_NAME="${ENV}-${DIRNAME}"
+CONFIG_FILE="samconfig/${ENV}.toml"
+
+if [ ! -f "$CONFIG_FILE" ]; then
+    echo "❌ Error: Config file not found: ${CONFIG_FILE}"
+    echo ""
+    echo "Available configurations:"
+    ls -1 samconfig/*.toml 2>/dev/null | sed 's/^/  /'
+    exit 1
+fi
+
+# Get AWS profile from config file
+AWS_PROFILE=$(grep -E "^profile" "$CONFIG_FILE" | sed 's/#.*//' | sed 's/.*= *"\([^"]*\)".*/\1/')
+
+if [ -z "$AWS_PROFILE" ]; then
+    echo "❌ Error: Could not find AWS profile in ${CONFIG_FILE}"
+    exit 1
+fi
+
+echo "🔍 Retrieving DSQL cluster endpoint from stack: ${STACK_NAME}"
+echo "   Using AWS profile: ${AWS_PROFILE}"
+echo ""
+
+# Get DSQL endpoint from CloudFormation outputs
+DSQL_ENDPOINT=$(aws cloudformation describe-stacks \
+    --stack-name "$STACK_NAME" \
+    --profile "$AWS_PROFILE" \
+    --query "Stacks[0].Outputs[?OutputKey=='DSQLClusterEndpoint'].OutputValue" \
+    --output text 2>/dev/null)
+
+if [ -z "$DSQL_ENDPOINT" ] || [ "$DSQL_ENDPOINT" == "None" ]; then
+    echo "❌ Error: Could not retrieve DSQL endpoint from stack: ${STACK_NAME}"
+    echo ""
+    echo "Possible causes:"
+    echo "  1. Stack does not exist (run: mise run deploy ${ENV})"
+    echo "  2. Stack is not deployed yet"
+    echo "  3. Wrong AWS profile or region"
+    exit 1
+fi
+
+# Get AWS region from stack (extract from StackId ARN)
+AWS_REGION=$(aws cloudformation describe-stacks \
+    --stack-name "$STACK_NAME" \
+    --profile "$AWS_PROFILE" \
+    --query "Stacks[0].StackId" \
+    --output text 2>/dev/null | cut -d: -f4)
+
+echo "✅ Found DSQL cluster:"
+echo "   Endpoint: ${DSQL_ENDPOINT}"
+echo "   Region: ${AWS_REGION}"
+echo ""
+
+# Generate authentication token
+echo "🔑 Generating authentication token (expires in 3600 seconds)..."
+TOKEN=$(aws dsql generate-db-connect-admin-auth-token \
+    --region "$AWS_REGION" \
+    --hostname "$DSQL_ENDPOINT" \
+    --expires-in 3600 \
+    --profile "$AWS_PROFILE")
+
+# Copy token to clipboard (macOS)
+if command -v pbcopy &> /dev/null; then
+    echo "${TOKEN}" | pbcopy
+    CLIPBOARD_MSG="📋 Token copied to clipboard!"
+else
+    CLIPBOARD_MSG=""
+fi
+
+echo ""
+echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+echo "✅ DSQL Authentication Token Generated"
+echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+echo ""
+echo "📋 DBeaver Connection Settings:"
+echo ""
+echo "  Host:     ${DSQL_ENDPOINT}"
+echo "  Port:     5432"
+echo "  Database: postgres"
+echo "  Username: admin"
+echo "  Password: (paste from clipboard or copy below)"
+echo ""
+echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+echo "🔑 Token (valid for 1 hour):"
+if [ -n "$CLIPBOARD_MSG" ]; then
+    echo "${CLIPBOARD_MSG}"
+fi
+echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+echo ""
+echo "${TOKEN}"
+echo ""
+echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+echo ""
+echo "⚠️  Note: Token expires in 1 hour. Run this command again to generate a new token."
+echo ""
+'''
+
+[tasks.db-migrate-cloud]
+description = "Run migration on deployed DSQL cluster (usage: mise run db-migrate-cloud <env>)"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [ $# -eq 0 ]; then
+    echo "❌ Error: Environment name required"
+    echo ""
+    echo "Usage: mise run db-migrate-cloud <environment>"
+    echo ""
+    echo "Examples:"
+    echo "  mise run db-migrate-cloud dev"
+    echo "  mise run db-migrate-cloud stg"
+    echo ""
+    echo "Available environments:"
+    ls -1 samconfig/*.toml 2>/dev/null | xargs -n 1 basename | sed 's/.toml$//' | sed 's/^/  /'
+    exit 1
+fi
+
+ENV=$1
+DIRNAME=$(basename "$(pwd)")
+STACK_NAME="${ENV}-${DIRNAME}"
+CONFIG_FILE="samconfig/${ENV}.toml"
+
+if [ ! -f "$CONFIG_FILE" ]; then
+    echo "❌ Error: Config file not found: ${CONFIG_FILE}"
+    echo ""
+    echo "Available configurations:"
+    ls -1 samconfig/*.toml 2>/dev/null | sed 's/^/  /'
+    exit 1
+fi
+
+# Get AWS profile from config file
+AWS_PROFILE=$(grep -E "^profile" "$CONFIG_FILE" | sed 's/#.*//' | sed 's/.*= *"\([^"]*\)".*/\1/')
+
+if [ -z "$AWS_PROFILE" ]; then
+    echo "❌ Error: Could not find AWS profile in ${CONFIG_FILE}"
+    exit 1
+fi
+
+echo "🔍 Retrieving DB Migration Function from stack: ${STACK_NAME}"
+echo "   Using AWS profile: ${AWS_PROFILE}"
+echo ""
+
+# Get Lambda function name from CloudFormation outputs
+FUNCTION_ARN=$(aws cloudformation describe-stacks \
+    --stack-name "$STACK_NAME" \
+    --profile "$AWS_PROFILE" \
+    --query "Stacks[0].Outputs[?OutputKey=='DBMigrationFunction'].OutputValue" \
+    --output text 2>/dev/null)
+
+if [ -z "$FUNCTION_ARN" ] || [ "$FUNCTION_ARN" == "None" ]; then
+    echo "❌ Error: Could not retrieve DBMigrationFunction from stack: ${STACK_NAME}"
+    echo ""
+    echo "Possible causes:"
+    echo "  1. Stack does not exist (run: mise run deploy ${ENV})"
+    echo "  2. Stack is not deployed yet"
+    echo "  3. Wrong AWS profile or region"
+    exit 1
+fi
+
+echo "✅ Found DBMigrationFunction: ${FUNCTION_ARN}"
+echo ""
+
+# Invoke Lambda function
+echo "🔧 Running database migration..."
+echo ""
+
+aws lambda invoke \
+    --function-name "$FUNCTION_ARN" \
+    --profile "$AWS_PROFILE" \
+    --payload '{}' \
+    --cli-binary-format raw-in-base64-out \
+    /dev/stdout 2>/dev/null | jq .
+
+echo ""
+echo "✅ Migration completed!"
+'''
+
+[tasks.db-up]
+description = "Start local PostgreSQL (for migration testing)"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+
+echo "🚀 Starting local PostgreSQL..."
+docker-compose up -d postgres
+sleep 3
+
+echo "✅ PostgreSQL is running on localhost:5432"
+echo "   Database: dsql_local"
+echo "   User/Password: postgres/postgres"
+'''
+
+[tasks.db-down]
+description = "Stop local PostgreSQL"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+
+echo "🛑 Stopping local PostgreSQL..."
+docker-compose down
+echo "✅ PostgreSQL stopped"
+'''
+
+[tasks.db-migrate]
+description = "Run specific migration on local PostgreSQL"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+
+MIGRATION_FILE=${1:-}
+
+if [ -z "$MIGRATION_FILE" ]; then
+    echo "❌ Error: Migration file required"
+    echo ""
+    echo "Usage: mise run db-migrate <migration-file>"
+    echo ""
+    echo "Example:"
+    echo "  mise run db-migrate 001_init.sql"
+    echo ""
+    echo "Available migrations:"
+    ls -1 src/functions/infrastructure/db_migration/migrations/*.sql | xargs -n 1 basename
+    exit 1
+fi
+
+MIGRATION_PATH="src/functions/infrastructure/db_migration/migrations/${MIGRATION_FILE}"
+
+if [ ! -f "$MIGRATION_PATH" ]; then
+    echo "❌ Error: Migration file not found: $MIGRATION_PATH"
+    exit 1
+fi
+
+echo "🔧 Running migration: $MIGRATION_FILE"
+docker-compose exec -T postgres psql -U postgres -d dsql_local -f /docker-entrypoint-initdb.d/$MIGRATION_FILE
+echo "✅ Migration completed"
+'''
+
+[tasks.db-migrate-all]
+description = "Run all migrations in order (forward-only)"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+
+MIGRATION_DIR="src/functions/infrastructure/db_migration/migrations"
+
+# Check if PostgreSQL is running
+if ! docker-compose ps postgres | grep -q "Up"; then
+    echo "❌ Error: PostgreSQL is not running"
+    echo "Run: mise run db-up"
+    exit 1
+fi
+
+echo "🔧 Running all migrations in order..."
+echo ""
+
+# Get all .sql files and sort them
+MIGRATIONS=$(ls -1 "$MIGRATION_DIR"/*.sql 2>/dev/null | sort)
+
+if [ -z "$MIGRATIONS" ]; then
+    echo "❌ No migration files found in $MIGRATION_DIR"
+    exit 1
+fi
+
+# Count total migrations
+TOTAL=$(echo "$MIGRATIONS" | wc -l | tr -d ' ')
+CURRENT=0
+
+# Run each migration in order
+for MIGRATION_PATH in $MIGRATIONS; do
+    CURRENT=$((CURRENT + 1))
+    MIGRATION_FILE=$(basename "$MIGRATION_PATH")
+
+    echo "[$CURRENT/$TOTAL] Running: $MIGRATION_FILE"
+
+    if docker-compose exec -T postgres psql -U postgres -d dsql_local -f /docker-entrypoint-initdb.d/$MIGRATION_FILE 2>&1 | grep -q "ERROR"; then
+        echo "❌ Migration failed: $MIGRATION_FILE"
+        exit 1
+    fi
+
+    echo "✅ Completed: $MIGRATION_FILE"
+    echo ""
+done
+
+echo "✅ All $TOTAL migrations completed successfully!"
+'''
+
+[tasks.db-psql]
+description = "Connect to local PostgreSQL with psql"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+
+echo "🔌 Connecting to PostgreSQL..."
+docker-compose exec postgres psql -U postgres -d dsql_local
+'''
+
+[tasks.db-query]
+description = "Execute SQL query on local PostgreSQL"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+
+QUERY=${1:-}
+
+if [ -z "$QUERY" ]; then
+    echo "❌ Error: SQL query required"
+    echo ""
+    echo "Usage: mise run db-query <sql-query>"
+    echo ""
+    echo "Examples:"
+    echo "  mise run db-query \"SELECT * FROM posts;\""
+    echo "  mise run db-query \"SELECT version, filename FROM schema_migrations ORDER BY version;\""
+    echo ""
+    echo "Note: For interactive queries, use 'mise run db-psql' instead"
+    exit 1
+fi
+
+echo "🔍 Executing query..."
+docker-compose exec -T postgres psql -U postgres -d dsql_local -c "$QUERY"
+'''
+
+# クリーンアップタスク
+[tasks.clean]
+description = "Clean build artifacts"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+
+echo "🧹 Cleaning build artifacts..."
+
+rm -rf .aws-sam/
+rm -rf .pytest_cache/
+rm -rf .ruff_cache/
+rm -rf .mypy_cache/
+rm -rf htmlcov/
+rm -rf dist/
+rm -rf build/
+rm -rf *.egg-info
+
+find . -type d -name __pycache__ -exec rm -rf {} + 2>/dev/null || true
+find . -type f -name "*.pyc" -delete
+
+echo "✅ Cleanup complete!"
+'''
+
+[tasks.clean-all]
+description = "Clean all including venv"
+depends = ["clean"]
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+
+echo "🧹 Cleaning venv..."
+rm -rf .venv/
+
+echo "✅ All clean!"
+'''
+
+# チェックタスク
+[tasks.check]
+description = "Run all checks (test-unit)"
+depends = ["test-unit"]
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+
+echo ""
+echo "✅ All checks passed!"
+'''
+
+[tasks.ci]
+description = "Run CI checks (lint, test)"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+
+echo "🔍 Running CI checks..."
+
+# Lint (no format to avoid modifying code)
+echo ""
+echo "1/2 Running lint..."
+.venv/bin/ruff check src/ tests/
+
+# Test
+echo ""
+echo "2/2 Running tests..."
+.venv/bin/pytest
+
+echo ""
+echo "✅ CI checks passed!"
+'''
+
+# ヘルプタスク
+[tasks.help]
+description = "Show available tasks"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+
+echo "Available mise tasks:"
+echo ""
+mise tasks
+'''

@@ -1,0 +1,21 @@
+version = 0.1
+
+[default.global.parameters]
+# 本番環境用のAWSプロファイル名（本番環境に適切な権限を持つプロファイルに変更）
+profile = "your-aws-profile"
+
+[default.build.parameters]
+cached = true
+parallel = true
+
+[default.validate.parameters]
+lint = true
+
+[default.deploy.parameters]
+capabilities = "CAPABILITY_IAM CAPABILITY_NAMED_IAM"
+confirm_changeset = true  # 本番環境では必ず確認
+resolve_s3 = true # s3バケットを指定すべきだが、自動解決に任せる
+tags = "ManagedBy=SAM CostCategory=prd Owner=platform-team"  # 任意の値に変更
+
+[default.package.parameters]
+resolve_s3 = true # s3バケットを指定すべきだが、自動解決に任せる

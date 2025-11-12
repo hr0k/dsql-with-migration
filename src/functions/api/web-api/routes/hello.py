@@ -1,0 +1,51 @@
+"""
+Hello endpoint
+DSQL接続テストを兼ねたサンプルエンドポイント
+"""
+
+from aws_lambda_powertools import Logger
+
+from dsql.dsql_client import get_dsql_connection
+from settings import HTTPStatus
+
+logger = Logger(child=True)
+
+
+def handler(_event, _context):
+    """
+    /hello エンドポイントのハンドラー
+    DSQLに接続してバージョン情報を取得
+    """
+    logger.info("Hello endpoint called")
+
+    try:
+        # DSQL接続テスト
+        conn = get_dsql_connection()
+        cursor = conn.cursor()
+
+        # バージョン情報を取得
+        cursor.execute("SELECT version()")
+        version = cursor.fetchone()
+
+        cursor.close()
+        conn.close()
+
+        logger.info(
+            "Successfully connected to DSQL",
+            extra={"database_version": version[0] if version else "Unknown"},
+        )
+
+        return {
+            "statusCode": HTTPStatus.OK,
+            "body": {
+                "message": "Hello from DSQL!",
+                "database_version": version[0] if version else "Unknown",
+            },
+        }
+
+    except Exception as e:
+        logger.exception("Failed to connect to DSQL")
+        return {
+            "statusCode": HTTPStatus.INTERNAL_SERVER_ERROR,
+            "body": {"message": "Failed to connect to DSQL", "error": str(e)},
+        }

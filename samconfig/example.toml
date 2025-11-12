@@ -1,0 +1,56 @@
+# ============================================================================
+# SAM Configuration Template
+# ============================================================================
+#
+# 新しい環境を作成する手順:
+#
+# 1. このファイルをコピー
+#    cp samconfig/example.toml samconfig/<your-env>.toml
+#
+# 2. 以下の2箇所を編集
+#    - profile: 自分のAWSプロファイル名（~/.aws/config に設定されているもの）
+#    - tags: Owner と CostCategory
+#
+# 3. デプロイ
+#    ./scripts/deploy.sh <your-env>
+#    → スタック名: <your-env>-dsql-with-migration
+#
+# 4. 開発モード（オプション）
+#    mise run sync-watch <your-env>
+#
+# ============================================================================
+
+version = 0.1
+
+[default.global.parameters]
+# AWSプロファイル名（~/.aws/config に設定されているプロファイル）
+# 例: profile = "my-aws-profile"
+profile = "your-aws-profile"
+
+[default.build.parameters]
+cached = true
+parallel = true
+
+[default.validate.parameters]
+lint = true
+
+[default.deploy.parameters]
+capabilities = "CAPABILITY_IAM CAPABILITY_NAMED_IAM"
+confirm_changeset = false  # false にすると自動承認（CI環境など）
+resolve_s3 = true
+
+# リソースタグ（コスト管理やリソース識別に使用）
+# 編集例: tags = "ManagedBy=SAM CostCategory=personal Owner=john"
+tags = "ManagedBy=SAM CostCategory=dev Owner=your-name"
+
+[default.package.parameters]
+resolve_s3 = true
+
+[default.sync.parameters]
+watch = true
+
+[default.local_start_api.parameters]
+warm_containers = "EAGER"
+
+[default.local_start_lambda.parameters]
+warm_containers = "EAGER"

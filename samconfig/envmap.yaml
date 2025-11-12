@@ -1,0 +1,28 @@
+dev:
+  LogLevel: INFO
+  DeletionProtectionEnabled: false
+  LogRetentionDays: 30
+  MigrationFailSafe: false
+  LambdaLayerRetentionPolicy: Retain
+
+stg:
+  LogLevel: WARN
+  DeletionProtectionEnabled: false
+  LogRetentionDays: 180
+  MigrationFailSafe: false
+  LambdaLayerRetentionPolicy: Retain
+
+prd:
+  LogLevel: WARN
+  DeletionProtectionEnabled: true
+  LogRetentionDays: 180
+  MigrationFailSafe: false
+  LambdaLayerRetentionPolicy: Retain
+
+# personal environments
+hr0k:
+  LogLevel: INFO
+  DeletionProtectionEnabled: false
+  LogRetentionDays: 14
+  MigrationFailSafe: true
+  LambdaLayerRetentionPolicy: Delete
