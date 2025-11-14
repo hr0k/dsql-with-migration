@@ -1,9 +1,5 @@
-"""
-Web API Lambda Handler
-Lambda Powertoolsを使用したAPI Gateway統合
-"""
-
 import json
+from http import HTTPStatus
 
 from aws_lambda_powertools import Logger, Metrics, Tracer
 from aws_lambda_powertools.event_handler import APIGatewayRestResolver
@@ -11,15 +7,13 @@ from aws_lambda_powertools.logging import correlation_paths
 from aws_lambda_powertools.metrics import MetricUnit
 
 from routes import hello
-from settings import HTTPStatus, settings
+from settings import env
 
-# Lambda Powertools初期化
 logger = Logger()
 tracer = Tracer()
 metrics = Metrics()
 
-# API Resolverの初期化（環境別パスプレフィックスを削除）
-app = APIGatewayRestResolver(strip_prefixes=[settings.api_path_prefix])
+app = APIGatewayRestResolver(strip_prefixes=[f"/{env.ENVIRONMENT}"])
 
 
 @app.get("/hello")

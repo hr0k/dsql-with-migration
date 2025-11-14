@@ -367,12 +367,11 @@ if [ -z "$MIGRATION_FILE" ]; then
     echo "  mise run db-migrate 001_init.sql"
     echo ""
     echo "Available migrations:"
-    ls -1 src/functions/infrastructure/db_migration/migrations/*.sql | xargs -n 1 basename
+    ls -1 src/functions/infra/db_migration/migrations/*.sql | xargs -n 1 basename
     exit 1
 fi
 
-MIGRATION_PATH="src/functions/infrastructure/db_migration/migrations/${MIGRATION_FILE}"
-
+MIGRATION_PATH="src/functions/infra/db_migration/migrations/${MIGRATION_FILE}"
 if [ ! -f "$MIGRATION_PATH" ]; then
     echo "❌ Error: Migration file not found: $MIGRATION_PATH"
     exit 1
@@ -389,7 +388,7 @@ run = '''
 #!/usr/bin/env bash
 set -euo pipefail
 
-MIGRATION_DIR="src/functions/infrastructure/db_migration/migrations"
+MIGRATION_DIR="src/functions/infra/db_migration/migrations"
 
 # Check if PostgreSQL is running
 if ! docker-compose ps postgres | grep -q "Up"; then

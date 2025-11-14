@@ -28,12 +28,10 @@ Globals:
     Runtime: python3.13
     Architectures:
       - arm64
-    Tracing: Active  # X-Ray tracing enabled
+    Tracing: Active
     Layers:
       - !Sub arn:aws:lambda:${AWS::Region}:017000801446:layer:AWSLambdaPowertoolsPythonV3-python313-arm64:18
       - !Ref CommonLayer
-    Tags:
-      Environment: !Ref Environment
     Environment:
       Variables:
         ENVIRONMENT: !Ref Environment
@@ -43,7 +41,7 @@ Globals:
         POWERTOOLS_SERVICE_NAME: !Sub "${AWS::StackName}"
         POWERTOOLS_METRICS_NAMESPACE: !Sub "${AWS::StackName}-metrics"
         LOG_LEVEL: !FindInMap [EnvMap, !Ref Environment, LogLevel]
-        # DSQL Connection (overridden per function if needed)
+        # DSQL Connection
         DSQL_CLUSTER_ENDPOINT: !Sub "${DSQLCluster.Identifier}.dsql.${AWS::Region}.on.aws"
         DSQL_CLUSTER_ARN: !GetAtt DSQLCluster.ResourceArn
 
@@ -91,21 +89,58 @@ Resources:
       BuildMethod: python3.13
       BuildArchitecture: arm64
 
+  ######## AWS::KMS::Key ########
+  DSQLKMSKey:
+    Type: AWS::KMS::Key
+    Properties:
+      Description: !Sub "KMS key for ${AWS::StackName} DSQL cluster encryption"
+      KeyPolicy:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: Enable IAM User Permissions
+            Effect: Allow
+            Principal:
+              AWS: !Sub "arn:aws:iam::${AWS::AccountId}:root"
+            Action: 'kms:*'
+            Resource: '*'
+          - Sid: Allow DSQL to use the key
+            Effect: Allow
+            Principal:
+              Service: dsql.amazonaws.com
+            Action:
+              - 'kms:Decrypt'
+              - 'kms:DescribeKey'
+              - 'kms:CreateGrant'
+            Resource: '*'
+          - Sid: Allow AWS Backup to use the key
+            Effect: Allow
+            Principal:
+              Service: backup.amazonaws.com
+            Action:
+              - 'kms:Decrypt'
+              - 'kms:DescribeKey'
+              - 'kms:CreateGrant'
+            Resource: '*'
+
+  DSQLKMSKeyAlias:
+    Type: AWS::KMS::Alias
+    Properties:
+      AliasName: !Sub "alias/${AWS::StackName}-dsql"
+      TargetKeyId: !Ref DSQLKMSKey
+
   ######## AWS::DSQL::Cluster ########
   DSQLCluster:
     Type: AWS::DSQL::Cluster
     Properties:
       DeletionProtectionEnabled: !FindInMap [EnvMap, !Ref Environment, DeletionProtectionEnabled]
-      Tags:
-        - Key: Name
-          Value: !Sub "${AWS::StackName}-dsql-cluster"
+      KmsEncryptionKey: !GetAtt DSQLKMSKey.Arn
 
   ######## AWS::Serverless::Function ########
   DBMigrationFunction:
     Type: AWS::Serverless::Function
     Properties:
       FunctionName: !Sub "${AWS::StackName}-DBMigrationFunction"
-      CodeUri: src/functions/infrastructure/db_migration/
+      CodeUri: src/functions/infra/db_migration/
       Handler: app.lambda_handler
       Timeout: 300  # Lambdaの上限は900秒まで設定可能、それに収まらないケースはGitHub Actionsの方がおすすめ
       MemorySize: 512
@@ -126,12 +161,12 @@ Resources:
           - Effect: Allow
             Action:
               - iam:PassRole
-            Resource: !Sub "arn:aws:iam::${AWS::AccountId}:role/${AWS::StackName}-DBMigrationSchedulerRole"
+            Resource: !GetAtt DBMigrationSchedulerRole.Arn
       Environment:
         Variables:
-          MIGRATION_FUNCTION_NAME: !Sub "${AWS::StackName}-DBMigrationFunction"
-          SCHEDULER_ROLE_ARN: !Sub "arn:aws:iam::${AWS::AccountId}:role/${AWS::StackName}-DBMigrationSchedulerRole"
+          SCHEDULER_ROLE_ARN: !GetAtt DBMigrationSchedulerRole.Arn
           MIGRATION_FAIL_SAFE: !FindInMap [EnvMap, !Ref Environment, MigrationFailSafe]
+          INITIAL_MIGRATION_DELAY_MINUTES: !FindInMap [EnvMap, !Ref Environment, InitialMigrationDelayMinutes]
 
   WebApiFunction:
     Type: AWS::Serverless::Function
@@ -155,18 +190,6 @@ Resources:
             RestApiId: !Ref RestApiV1
             Path: /{environment}/{proxy+}
             Method: ANY
-        HelloApi:
-          Type: Api
-          Properties:
-            RestApiId: !Ref RestApiV1
-            Path: /{environment}/hello
-            Method: get
-        HealthApi:
-          Type: Api
-          Properties:
-            RestApiId: !Ref RestApiV1
-            Path: /{environment}/health
-            Method: get
 
   ######### AWS::IAM::Role ########
   DBMigrationSchedulerRole:
@@ -193,6 +216,51 @@ Resources:
                   - lambda:InvokeFunction
                 Resource: !Sub "arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:${AWS::StackName}-DBMigrationFunction"
 
+  DSQLBackupRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${AWS::StackName}-DSQLBackupRole"
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: backup.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSBackupServiceRolePolicyForBackup
+        - arn:aws:iam::aws:policy/service-role/AWSBackupServiceRolePolicyForRestores
+
+  ######## AWS::Backup Resources ########
+  DSQLBackupVault:
+    Type: AWS::Backup::BackupVault
+    Properties:
+      BackupVaultName: !Sub "${AWS::StackName}-dsql-vault"
+      EncryptionKeyArn: !GetAtt DSQLKMSKey.Arn
+
+  DSQLBackupPlan:
+    Type: AWS::Backup::BackupPlan
+    Properties:
+      BackupPlan:
+        BackupPlanName: !Sub "${AWS::StackName}-dsql-plan"
+        BackupPlanRule:
+          - RuleName: DailyBackup
+            TargetBackupVault: !Ref DSQLBackupVault
+            ScheduleExpression: "cron(0 18 * * ? *)"
+            Lifecycle:
+              DeleteAfterDays: !FindInMap [EnvMap, !Ref Environment, BackupRetentionDays]
+              MoveToColdStorageAfterDays: !FindInMap [EnvMap, !Ref Environment, BackupColdStorageDays]
+
+  DSQLBackupSelection:
+    Type: AWS::Backup::BackupSelection
+    Properties:
+      BackupPlanId: !Ref DSQLBackupPlan
+      BackupSelection:
+        SelectionName: !Sub "${AWS::StackName}-dsql-selection"
+        IamRoleArn: !GetAtt DSQLBackupRole.Arn
+        Resources:
+          - !GetAtt DSQLCluster.ResourceArn
+
   ######### AWS::Logs::LogGroup ########
   DBMigrationFunctionLogGroup:
     Type: AWS::Logs::LogGroup
@@ -216,7 +284,10 @@ Resources:
       RetentionInDays: !FindInMap [EnvMap, !Ref Environment, LogRetentionDays]
 
 Outputs:
-  # DSQL Cluster
+  ApiUrl:
+    Description: API Gateway endpoint URL
+    Value: !Sub "https://${RestApiV1}.execute-api.${AWS::Region}.amazonaws.com/v1/${Environment}"
+
   DSQLClusterEndpoint:
     Description: Aurora DSQL Cluster Endpoint
     Value: !Sub "${DSQLCluster.Identifier}.dsql.${AWS::Region}.on.aws"
@@ -229,16 +300,10 @@ Outputs:
     Export:
       Name: !Sub "${AWS::StackName}-DSQLArn"
 
-  # API Gateway
-  HelloApiUrl:
-    Description: Hello API endpoint URL
-    Value: !Sub "https://${RestApiV1}.execute-api.${AWS::Region}.amazonaws.com/v1/${Environment}/hello"
+  DSQLKMSKeyArn:
+    Description: KMS Key ARN for DSQL encryption
+    Value: !GetAtt DSQLKMSKey.Arn
+    Export:
+      Name: !Sub "${AWS::StackName}-DSQLKMSKeyArn"
 
-  HealthApiUrl:
-    Description: Health check endpoint URL
-    Value: !Sub "https://${RestApiV1}.execute-api.${AWS::Region}.amazonaws.com/v1/${Environment}/health"
-
-  ApiStageName:
-    Description: API Gateway Stage Name
-    Value: v1
 

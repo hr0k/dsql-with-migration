@@ -3,26 +3,38 @@ dev:
   DeletionProtectionEnabled: false
   LogRetentionDays: 30
   MigrationFailSafe: false
+  InitialMigrationDelayMinutes: 3
   LambdaLayerRetentionPolicy: Retain
+  BackupRetentionDays: 14
+  BackupColdStorageDays: 7
 
 stg:
   LogLevel: WARN
   DeletionProtectionEnabled: false
   LogRetentionDays: 180
   MigrationFailSafe: false
+  InitialMigrationDelayMinutes: 3
   LambdaLayerRetentionPolicy: Retain
+  BackupRetentionDays: 30
+  BackupColdStorageDays: 7
 
 prd:
   LogLevel: WARN
   DeletionProtectionEnabled: true
   LogRetentionDays: 180
   MigrationFailSafe: false
+  InitialMigrationDelayMinutes: 3
   LambdaLayerRetentionPolicy: Retain
+  BackupRetentionDays: 30
+  BackupColdStorageDays: 7
 
-# personal environments
+#### personal environments ####
 hr0k:
   LogLevel: INFO
   DeletionProtectionEnabled: false
   LogRetentionDays: 14
   MigrationFailSafe: true
+  InitialMigrationDelayMinutes: 0
   LambdaLayerRetentionPolicy: Delete
+  BackupRetentionDays: 7
+  BackupColdStorageDays: 3

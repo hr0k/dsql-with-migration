@@ -1,8 +1,14 @@
 """Global Test Fixtures"""
 
 import os
+import sys
+from pathlib import Path
 
 import pytest
+
+# Add src/layers/common to PYTHONPATH for dsql module imports
+project_root = Path(__file__).parent.parent
+sys.path.insert(0, str(project_root / "src" / "layers" / "common"))
 
 
 @pytest.fixture(scope="session")
