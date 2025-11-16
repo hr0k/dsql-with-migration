@@ -1,7 +1,12 @@
 # Aurora DSQL Application with Automated Migration
 
-Aurora DSQL + Lambda + API Gateway のサーバーレスアプリケーション。
-デプロイ時に自動実行されるフォワード型のDBマイグレーション機能。
+Aurora DSQL + Lambda + API Gateway のサーバーレスアプリケーション。  
+デプロイ時(Create, Update, Delete)に自動実行されるフォワード型のDBマイグレーション機能を  
+CFn Custom Resource(Lambda)を利用して実装している。  
+
+
+![システム構成図](./docs/pic/arch.dio.png)
+
 
 ## セットアップ
 

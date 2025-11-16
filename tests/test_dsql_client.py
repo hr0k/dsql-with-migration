@@ -4,6 +4,7 @@ Unit tests for dsql_client module
 
 from unittest.mock import MagicMock, patch
 
+import psycopg
 import pytest
 
 
@@ -194,3 +195,119 @@ class TestExecuteQuery:
 
         mock_conn.rollback.assert_called_once()
         mock_conn.close.assert_called_once()
+
+
+class TestExecuteQueryRetry:
+    """Tests for execute_query retry functionality"""
+
+    @patch("dsql.dsql_client.const")
+    @patch("dsql.dsql_client.get_dsql_connection")
+    def test_execute_query_retries_on_operational_error(self, mock_get_connection, mock_const):
+        """Test execute_query retries on OperationalError and eventually succeeds"""
+        # Arrange
+        mock_const.QUERY_RETRY_ATTEMPTS = 3
+        mock_const.QUERY_RETRY_MIN_WAIT = 1
+        mock_const.QUERY_RETRY_MAX_WAIT = 10
+        mock_const.QUERY_RETRY_MULTIPLIER = 2
+
+        mock_conn = MagicMock()
+        mock_cursor = MagicMock()
+
+        # First 2 attempts fail with OperationalError, 3rd succeeds
+        mock_cursor.execute.side_effect = [
+            psycopg.OperationalError("Connection lost"),
+            psycopg.OperationalError("Connection lost"),
+            None,  # 3rd attempt succeeds
+        ]
+        mock_cursor.fetchall.return_value = [("user1", "user1@example.com")]
+        mock_conn.cursor.return_value = mock_cursor
+        mock_get_connection.return_value = mock_conn
+
+        # Act
+        from dsql.dsql_client import execute_query
+
+        result = execute_query("SELECT * FROM users")
+
+        # Assert
+        assert result == [("user1", "user1@example.com")]
+        assert mock_cursor.execute.call_count == 3
+        assert mock_conn.rollback.call_count == 2  # Rollback on first 2 failures
+
+    @patch("dsql.dsql_client.const")
+    @patch("dsql.dsql_client.get_dsql_connection")
+    def test_execute_query_no_retry_on_integrity_error(self, mock_get_connection, mock_const):
+        """Test execute_query does not retry on IntegrityError"""
+        # Arrange
+        mock_const.QUERY_RETRY_ATTEMPTS = 3
+        mock_const.QUERY_RETRY_MIN_WAIT = 1
+        mock_const.QUERY_RETRY_MAX_WAIT = 10
+        mock_const.QUERY_RETRY_MULTIPLIER = 2
+
+        mock_conn = MagicMock()
+        mock_cursor = MagicMock()
+        mock_cursor.execute.side_effect = psycopg.IntegrityError("Unique constraint violation")
+        mock_conn.cursor.return_value = mock_cursor
+        mock_get_connection.return_value = mock_conn
+
+        # Act & Assert
+        from dsql.dsql_client import execute_query
+
+        with pytest.raises(psycopg.IntegrityError):
+            execute_query("INSERT INTO users VALUES (1, 'test')", fetch_results=False)
+
+        # Should fail immediately without retry
+        assert mock_cursor.execute.call_count == 1
+        mock_conn.rollback.assert_called_once()
+
+    @patch("dsql.dsql_client.const")
+    @patch("dsql.dsql_client.get_dsql_connection")
+    def test_execute_query_no_retry_on_programming_error(self, mock_get_connection, mock_const):
+        """Test execute_query does not retry on ProgrammingError"""
+        # Arrange
+        mock_const.QUERY_RETRY_ATTEMPTS = 3
+        mock_const.QUERY_RETRY_MIN_WAIT = 1
+        mock_const.QUERY_RETRY_MAX_WAIT = 10
+        mock_const.QUERY_RETRY_MULTIPLIER = 2
+
+        mock_conn = MagicMock()
+        mock_cursor = MagicMock()
+        mock_cursor.execute.side_effect = psycopg.ProgrammingError("Syntax error")
+        mock_conn.cursor.return_value = mock_cursor
+        mock_get_connection.return_value = mock_conn
+
+        # Act & Assert
+        from dsql.dsql_client import execute_query
+
+        with pytest.raises(psycopg.ProgrammingError):
+            execute_query("INVALID SQL")
+
+        # Should fail immediately without retry
+        assert mock_cursor.execute.call_count == 1
+        mock_conn.rollback.assert_called_once()
+
+    @patch("dsql.dsql_client.const")
+    @patch("dsql.dsql_client.get_dsql_connection")
+    def test_execute_query_max_retries_exceeded(self, mock_get_connection, mock_const):
+        """Test execute_query fails after max retries exceeded"""
+        # Arrange
+        mock_const.QUERY_RETRY_ATTEMPTS = 3
+        mock_const.QUERY_RETRY_MIN_WAIT = 1
+        mock_const.QUERY_RETRY_MAX_WAIT = 10
+        mock_const.QUERY_RETRY_MULTIPLIER = 2
+
+        mock_conn = MagicMock()
+        mock_cursor = MagicMock()
+        # All attempts fail with OperationalError
+        mock_cursor.execute.side_effect = psycopg.OperationalError("Connection lost")
+        mock_conn.cursor.return_value = mock_cursor
+        mock_get_connection.return_value = mock_conn
+
+        # Act & Assert
+        from dsql.dsql_client import execute_query
+
+        with pytest.raises(psycopg.OperationalError):
+            execute_query("SELECT * FROM users")
+
+        # Should try 3 times (max retries)
+        assert mock_cursor.execute.call_count == 3
+        assert mock_conn.rollback.call_count == 3

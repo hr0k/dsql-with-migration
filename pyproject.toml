@@ -11,6 +11,7 @@ dependencies = [
     "pydantic-settings==2.11.0",
     "crhelper==2.0.11",
     "aws-lambda-powertools==3.22.1",
+    "tenacity==9.0.0",
 ]
 
 [project.optional-dependencies]
@@ -159,6 +160,10 @@ testpaths = ["tests"]
 python_files = ["test_*.py"]
 python_classes = ["Test*"]
 python_functions = ["test_*"]
+
+# Python path for imports
+# src/layers/commonを含めることでLayerのモジュール(dsql.*)をインポート可能にする
+pythonpath = ["src", "src/layers/common"]
 
 # Markers
 markers = [

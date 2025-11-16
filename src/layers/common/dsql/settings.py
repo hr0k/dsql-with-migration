@@ -39,6 +39,12 @@ class ConstSettings(BaseModel):
     DB_TOKEN_EXPIRY_SECONDS: int = 900
     DB_SSL_MODE: str = "require"
 
+    # クエリ実行のリトライ設定
+    QUERY_RETRY_ATTEMPTS: int = 3
+    QUERY_RETRY_MIN_WAIT: float = 0.2
+    QUERY_RETRY_MAX_WAIT: int = 1
+    QUERY_RETRY_MULTIPLIER: int = 2
+
 
 env = EnvSettings()
 const = ConstSettings()
