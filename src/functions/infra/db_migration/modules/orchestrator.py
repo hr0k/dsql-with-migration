@@ -12,13 +12,8 @@ from settings import env
 logger = Logger(level=env.LOG_LEVEL)
 
 
-def run_migrations(allow_skip_if_not_ready=True):
-    if not wait_for_dsql_ready(allow_skip=allow_skip_if_not_ready):
-        return {
-            "success": True,
-            "skipped": True,
-            "message": "Migration skipped: DSQL cluster not ready yet.",
-        }
+def run_migrations():
+    wait_for_dsql_ready()
 
     with closing(get_dsql_connection()) as conn, closing(conn.cursor()) as cursor:
         init_migration_table(cursor)

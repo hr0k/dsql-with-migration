@@ -121,7 +121,7 @@ mise dsql-migrate <env>
 
 **いずれ削除するため、この項目は非推奨です。DSQL で直接チェックすること。**
 
-**理由は、DSQL と互換性がかなりかけ離れておりあっても現状意味がないためです。**
+**理由は、DSQL と互換性がかなりかけ離れておりあっても現状意味がないため。**
 
 あくまでオプションで docker による Postgresql の環境を用意した。  
 DSQL とは仕様が異なるため、各自で構築した DSQL と直接接続して動作を確認する。
@@ -132,22 +132,30 @@ mise local-db-migrate 003_create_comments.sql
 mise local-db-down
 ```
 
-## 開発
+## 開発コマンド
 
 ```bash
 # テスト（カバレッジ付き）
 mise test
 
 # 自動同期モード
-mise sync myenv
+mise sync <your-env>
+
+# その他のタスクを全て確認する
+mise tasks
 ```
 
 ## API エンドポイント
 
-sam init から作成したプロジェクトのため、簡易的に以下の API が残ってます。
+sam init から作成したプロジェクトのため、簡易的に以下の API が残っている。
 
 - `[GET] /hello` - DSQL 接続テスト
 - `[GET] /health` - ヘルスチェック
+
+## その他の注意点
+
+スタックを削除してもカスタムリソースのログが残ることがある。  
+これはカスタムリソースが delete イベントをキャッチして実行する Lambda が Logs を自動生成しているからである。
 
 ## Copyright
 

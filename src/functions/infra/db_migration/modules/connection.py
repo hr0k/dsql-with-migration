@@ -10,8 +10,8 @@ from settings import const, env
 logger = Logger(level=env.LOG_LEVEL)
 
 
-def wait_for_dsql_ready(max_attempts: int | None = None, allow_skip: bool = False):
-    """DSQLクラスターの接続待機（3回までリトライ）"""
+def wait_for_dsql_ready(max_attempts: int | None = None):
+    """DSQLクラスターの接続待機"""
     if max_attempts is None:
         max_attempts = const.MAX_RETRY_ATTEMPTS
 
@@ -24,24 +24,16 @@ def wait_for_dsql_ready(max_attempts: int | None = None, allow_skip: bool = Fals
                 cursor.execute("SELECT 1")
                 cursor.fetchone()
             logger.info(f"✅ DSQL cluster ready (attempt {attempt})")
-            return True
+            return
         except Exception as e:
             error_type = type(e).__name__
             error_msg = mask_sensitive_info(str(e))
             logger.error(f"❌ Attempt {attempt}/{max_attempts} failed: {error_type}: {error_msg}")
 
             if attempt == max_attempts:
-                if allow_skip:
-                    logger.warning(
-                        f"DSQL cluster not ready after {max_attempts} attempts. Skipping migration."
-                    )
-                    return False
-                logger.error(
-                    f"All {max_attempts} connection attempts failed. Raising exception for Lambda retry."
-                )
+                logger.error(f"All {max_attempts} connection attempts failed. Raising exception.")
                 raise RuntimeError(
-                    f"DSQL cluster not ready after {max_attempts} attempts. "
-                    f"Last error: {error_type}: {error_msg}"
+                    f"DSQL cluster not ready after {max_attempts} attempts. Last error: {error_type}: {error_msg}"
                 ) from e
 
             wait_time = min(backoff, const.MAX_BACKOFF_SECONDS)

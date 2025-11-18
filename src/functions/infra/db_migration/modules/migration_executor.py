@@ -24,6 +24,7 @@ def record_migration_result(
     execution_time_ms,
     error_message=None,
 ):
+    """マイグレーション結果を記録"""
     try:
         cursor.execute(
             """
@@ -60,6 +61,7 @@ def record_migration_result(
 
 
 def apply_migration(conn, cursor, migration):
+    """マイグレーションを適用"""
     checksum = calculate_checksum(migration["path"])
     start_time = time.time()
     executed_at = get_timestamp()
@@ -68,8 +70,8 @@ def apply_migration(conn, cursor, migration):
         with migration["path"].open() as f:
             sql_content = f.read()
 
-        # DSQL制約: トランザクション内で複数DDL文を実行できない
-        # SQLをステートメントごとに分割して個別に実行
+        # DSQLの制約でトランザクション内で複数DDL文を実行できない
+        # SQLをステートメントごとに分割して個別に実行する
         statements = []
         for stmt in sql_content.split(";"):
             # 各ステートメント内の行コメントを削除
@@ -80,7 +82,7 @@ def apply_migration(conn, cursor, migration):
 
         for i, statement in enumerate(statements, 1):
             # SQL文の最初の単語を抽出（CREATE TABLE, CREATE INDEX等）
-            first_words = " ".join(statement.split()[:3])
+            first_words = " ".join(statement.split()[:5])
             logger.info(f"  [{i}/{len(statements)}] Executing: {first_words}...")
             cursor.execute(statement)
             conn.commit()  # DDL文ごとにコミット
@@ -135,7 +137,7 @@ def apply_migration(conn, cursor, migration):
 
 def should_apply_migration(cursor, migration):
     """
-    マイグレーションを実行すべきか判定（業界標準のロジック）
+    マイグレーションを実行すべきか判定
 
     Returns:
         tuple: (should_apply: bool, reason: str)
@@ -145,15 +147,15 @@ def should_apply_migration(cursor, migration):
     status = get_migration_status(cursor, version)
 
     if status is None:
-        # 未実行 → 実行する
+        # 未実行を実行する
         return (True, f"New migration: {migration['filename']}")
 
     if status["status"] == const.MIGRATION_STATUS_SUCCESS:
         # 成功済み
         if status["checksum"] == current_checksum:
-            # チェックサム一致 → スキップ
+            # チェックサムが一致するものはスキップ
             return (False, f"Already applied: {migration['filename']}")
-        # チェックサム不一致 → エラー（forward-only原則）
+        # チェックサム不一致な場合エラー（forward-only原則）
         raise Exception(
             f"Migration {migration['filename']} has been modified after being applied. "
             f"This violates forward-only migration principle. "
@@ -161,10 +163,10 @@ def should_apply_migration(cursor, migration):
         )
 
     if status["status"] == const.MIGRATION_STATUS_FAILED:
-        # 失敗済み → 再実行を許可
+        # 失敗済みを再実行する
         if status["checksum"] == current_checksum:
             return (True, f"Retrying failed migration: {migration['filename']}")
-        # ファイルが修正されている → 失敗レコードを削除して再実行
+        # ファイルが修正されているものは失敗レコードを削除して再実行
         cursor.execute(
             "DELETE FROM schema_migrations WHERE version = %s AND status = %s",
             (version, const.MIGRATION_STATUS_FAILED),

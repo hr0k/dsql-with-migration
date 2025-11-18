@@ -2,18 +2,14 @@ dev:
   LogLevel: INFO
   DeletionProtectionEnabled: false
   LogRetentionDays: 30
-  MigrationFailSafe: false
-  InitialMigrationDelayMinutes: 3
   LambdaLayerRetentionPolicy: Retain
   BackupRetentionDays: 14
-  BackupColdStorageDays: 7
+  BackupColdStorageDays: 7  # 注意: 有効化する場合は90日以上の差が必要, template.yamlでコメントアウト中
 
 stg:
   LogLevel: WARN
   DeletionProtectionEnabled: false
   LogRetentionDays: 180
-  MigrationFailSafe: false
-  InitialMigrationDelayMinutes: 3
   LambdaLayerRetentionPolicy: Retain
   BackupRetentionDays: 30
   BackupColdStorageDays: 7
@@ -22,8 +18,6 @@ prd:
   LogLevel: WARN
   DeletionProtectionEnabled: true
   LogRetentionDays: 180
-  MigrationFailSafe: false
-  InitialMigrationDelayMinutes: 3
   LambdaLayerRetentionPolicy: Retain
   BackupRetentionDays: 30
   BackupColdStorageDays: 7
@@ -33,8 +27,6 @@ hr0k:
   LogLevel: INFO
   DeletionProtectionEnabled: false
   LogRetentionDays: 14
-  MigrationFailSafe: true
-  InitialMigrationDelayMinutes: 0
   LambdaLayerRetentionPolicy: Delete
   BackupRetentionDays: 7
-  BackupColdStorageDays: 3
+  BackupColdStorageDays: 3  # 注意: 有効化する場合は90日以上の差が必要, template.yamlでコメントアウト中
