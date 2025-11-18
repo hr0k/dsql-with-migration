@@ -1,53 +1,96 @@
 # Aurora DSQL Application with Automated Migration
 
-Aurora DSQL + Lambda + API Gateway のサーバーレスアプリケーション。  
-デプロイ時(Create, Update, Delete)に自動実行されるフォワード型のDBマイグレーション機能を  
-CFn Custom Resource(Lambda)を利用して実装している。  
+Aurora DSQL + Lambda + API Gateway のサーバーレスアプリケーション。
 
+デプロイ時(Create, Update, Delete)に自動実行されるフォワード型の DB マイグレーション機能を  
+CFn Custom Resource(Lambda) を利用して実装している。
+
+CICD Pipeline について細かいものは本プロジェクトでは整備していない。  
+シンプルにスタックデプロイにスコープを当てている。
+
+Aurora DSQL は各人作成するようにしている。  
+その理由としては
+
+- 既存 AWS Aurora 系のサービスとインスタンス単位のコストはない
+- Postgresql16 互換でありながら使用できないものもあり動作確認には実機が欲しい
+
+ためです。
+localstack など docker によるエミュレータで実現できると状況変化すると考えます。
 
 ![システム構成図](./docs/pic/arch.dio.png)
 
+## 課題事項
+
+詳細は [docs/issue-list.md](./docs/issue-list.md) を参照してください。
 
 ## セットアップ
 
-### 環境設定
+### 環境構築
+
+このプロジェクトでは mise を使っている。  
+mise とはフランスの料理用語 'mise-en-place' を語源とした環境管理ツールで  
+makefile のようなタスクランナーの機能も備えている。
+
+#### 1. mise のインストール
+
+インストールは以下のドキュメントを参照する。
+https://mise.jdx.dev/getting-started.html
+
+#### 2. 環境設定
 
 ```bash
-# 1. samconfig作成
-cp samconfig/example.toml samconfig/myenv.toml
-vim samconfig/myenv.toml  # profile, tagsを編集
-
-# 2. .env作成（ローカル開発用）
+# .env作成（ローカル開発用）
 cp .env.example .env
 vim .env  # AWS_PROFILE編集
-
-# 3. 開発環境セットアップ
-mise run setup
 ```
+
+#### 3. タスク mise setup を実行する
+
+このリポジトリに `mise.toml` というファイルを置いている。  
+この中にタスクや Python などのバージョンを記述する。
+
+```bash
+# 作成済みのタスク `mise setup` を実行すると .venv を作成する
+mise setup
+```
+
+#### 4. AWS CloudFormation 構築向けの設定
+
+デプロイに必要な設定には samconfig/ 下の toml ファイルで行っている。  
+dev, stg, prd 以外の個人向け環境も作成が可能である。
+
+example.toml というテンプレートを準備しているのでそれをコピーする
+
+```bash
+cp samconfig/example.toml samconfig/your-env-name.toml
+vim samconfig/your-env-name.toml  # profile, tagsを編集
+```
+
+#### 5. DBeaver のインストール（オプション）
+
+DB クライアントツール。DSQL 接続用トークンは以下で生成できる
+
+```bash
+mise dsql-token <your-env-name>
+```
+
+**環境構築は以上。**
 
 ### デプロイ
 
+aws profile が各自設定済みであることを前提とする。
+
+コマンドは次のとおりで samconfig/ 下で記述した profile に基づいてデプロイが可能。  
+本リポジトリでは CI などは設けておらず、stg, prd も同様に実行ができる。
+
 ```bash
-mise run deploy dev   # 開発環境
-mise run deploy stg   # ステージング
-mise run deploy prd   # 本番（確認プロンプト）
+mise deploy dev   # 開発環境
+mise deploy <your-env-name>
 ```
 
-## プロジェクト構造
+### マイグレーションファイルの追加
 
-```
-src/
-├── layers/common/dsql/       # Lambda Layer (共有モジュール)
-└── functions/
-    ├── api/web-api/          # Web API
-    └── infra/
-        └── db_migration/     # DBマイグレーション
-            └── migrations/   # SQLファイル
-```
-
-## DBマイグレーション
-
-### マイグレーション追加
+DB マイグレーションはフォワード型で行う。
 
 ```bash
 # migrations/に新規SQLファイル作成
@@ -64,40 +107,48 @@ CREATE TABLE comments (
 );
 ```
 
-### ローカルPostgreSQLでテスト（オプション）
+### DSQL の DB マイグレーション
+
+マイグレーションは**デプロイ時に自動実行**されます。通常は手動実行不要です。
+
+トラブルシューティング時に手動実行する場合:
 
 ```bash
-mise run db-up
-mise run db-migrate 003_create_comments.sql
-mise run db-down
+mise dsql-migrate <env>
+```
+
+### [！！非推奨！！] ローカル PostgreSQL でテスト
+
+**いずれ削除するため、この項目は非推奨です。DSQL で直接チェックすること。**
+
+**理由は、DSQL と互換性がかなりかけ離れておりあっても現状意味がないためです。**
+
+あくまでオプションで docker による Postgresql の環境を用意した。  
+DSQL とは仕様が異なるため、各自で構築した DSQL と直接接続して動作を確認する。
+
+```bash
+mise local-db-up
+mise local-db-migrate 003_create_comments.sql
+mise local-db-down
 ```
 
 ## 開発
 
 ```bash
-# テスト
-mise run test
+# テスト（カバレッジ付き）
+mise test
 
-# コード品質チェック
-mise run check
-
-# 自動デプロイモード
-mise run sync-watch myenv
+# 自動同期モード
+mise sync myenv
 ```
 
-## APIエンドポイント
+## API エンドポイント
 
-- `GET /hello` - DSQL接続テスト
-- `GET /health` - ヘルスチェック
+sam init から作成したプロジェクトのため、簡易的に以下の API が残ってます。
 
-## DSQL制約
-
-| PostgreSQL機能 | DSQL | 代替 |
-|--------------|------|------|
-| SERIAL | ❌ | UUID |
-| FOREIGN KEY | ❌ | アプリ層で管理 |
-| DEFAULT | ⚠️ | INSERT時に明示 |
+- `[GET] /hello` - DSQL 接続テスト
+- `[GET] /health` - ヘルスチェック
 
 ## Copyright
 
-Copyright (c) 2024 hr0k. All Rights Reserved.
+Copyright (c) 2025 hr0k. All Rights Reserved.

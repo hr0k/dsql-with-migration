@@ -14,8 +14,12 @@ lint = true
 [default.deploy.parameters]
 capabilities = "CAPABILITY_IAM CAPABILITY_NAMED_IAM"
 confirm_changeset = true  # 本番環境では必ず確認
-resolve_s3 = true # s3バケットを指定すべきだが、自動解決に任せる
+resolve_s3 = true # 明示的に指定するには以下をコメント解除
+# s3_bucket = "your-sam-artifacts-bucket-name" # SAMアーティファクト用のS3バケット名
+# s3_prefix = "prd" # S3バケット内のプレフィックス
 tags = "ManagedBy=SAM CostCategory=prd Owner=platform-team"  # 任意の値に変更
 
 [default.package.parameters]
-resolve_s3 = true # s3バケットを指定すべきだが、自動解決に任せる
+resolve_s3 = true # 明示的に指定するには以下をコメント解除
+# s3_bucket = "your-sam-artifacts-bucket-name" # SAMアーティファクト用のS3バケット名
+# s3_prefix = "prd" # S3バケット内のプレフィックス

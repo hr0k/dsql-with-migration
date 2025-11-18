@@ -108,10 +108,15 @@ Resources:
             Principal:
               Service: dsql.amazonaws.com
             Action:
+              - 'kms:Encrypt'
               - 'kms:Decrypt'
+              - 'kms:ReEncrypt*'
+              - 'kms:GenerateDataKey'
               - 'kms:DescribeKey'
-              - 'kms:CreateGrant'
             Resource: '*'
+            Condition:
+              StringLike:
+                'kms:ViaService': !Sub 'dsql.${AWS::Region}.amazonaws.com'
           - Sid: Allow AWS Backup to use the key
             Effect: Allow
             Principal:
@@ -133,7 +138,7 @@ Resources:
     Type: AWS::DSQL::Cluster
     Properties:
       DeletionProtectionEnabled: !FindInMap [EnvMap, !Ref Environment, DeletionProtectionEnabled]
-      KmsEncryptionKey: !GetAtt DSQLKMSKey.Arn
+      KmsEncryptionKey: !GetAtt DSQLKMSKey.Arn  # 一時的に無効化
 
   ######## AWS::Serverless::Function ########
   DBMigrationFunction:

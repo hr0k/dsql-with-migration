@@ -1,26 +1,3 @@
-# ============================================================================
-# SAM Configuration Template
-# ============================================================================
-#
-# 新しい環境を作成する手順:
-#
-# 1. このファイルをコピー
-#    cp samconfig/example.toml samconfig/<your-env>.toml
-#
-# 2. コピーしたファイルの以下の2箇所を編集
-#    - profile: 自分のAWSプロファイル名（~/.aws/config に設定されているもの）
-#    - tags: Owner と CostCategory
-#
-# 3. デプロイ
-#    ./scripts/deploy.sh <your-env>
-#    → スタック名: <your-env>-dsql-with-migration
-#    （スタック名はこのディレクトリ名に依存しています。変更する場合は deploy.sh あるいはディレクトリ名を編集すること。）
-#
-# 4. 開発モード（オプション）
-#    mise run sync-watch <your-env>
-#
-# ============================================================================
-
 version = 0.1
 
 [default.global.parameters]
@@ -38,14 +15,18 @@ lint = true
 [default.deploy.parameters]
 capabilities = "CAPABILITY_IAM CAPABILITY_NAMED_IAM"
 confirm_changeset = false  # false にすると自動承認（CI環境など）
-resolve_s3 = true
+resolve_s3 = true # 明示的に指定するには以下をコメント解除
+# s3_bucket = "your-sam-artifacts-bucket-name" # SAMアーティファクト用のS3バケット名
+# s3_prefix = "dev" # S3バケット内のプレフィックス（オプション）
 
 # リソースタグ（コスト管理やリソース識別に使用）
 # 編集例: tags = "ManagedBy=SAM CostCategory=personal Owner=john"
 tags = "ManagedBy=SAM CostCategory=dev Owner=your-name"
 
 [default.package.parameters]
-resolve_s3 = true
+resolve_s3 = true # 明示的に指定するには以下をコメント解除
+# s3_bucket = "your-sam-artifacts-bucket-name" # SAMアーティファクト用のS3バケット名
+# s3_prefix = "dev" # S3バケット内のプレフィックス
 
 [default.sync.parameters]
 watch = true

@@ -15,9 +15,6 @@
   "[json]": {
     "editor.tabSize": 2
   },
-  "[yaml]": {
-    "editor.tabSize": 2
-  },
   "[jsonc]": {
     "editor.quickSuggestions": {
       "strings": true
@@ -34,6 +31,13 @@
       "source.fixAll.ruff": "always",
       "source.organizeImports.ruff": "always"
     }
+  },
+
+  // Markdown formatting - Pangu spacing
+  "[markdown]": {
+    "editor.tabSize": 2,
+    "editor.defaultFormatter": "esbenp.prettier-vscode",
+    "editor.formatOnSave": true
   },
 
 
@@ -64,12 +68,34 @@
   },
 
   // YAML settings for CloudFormation
-  "yaml.schemas": {
-    "https://raw.githubusercontent.com/aws/serverless-application-model/main/samtranslator/validator/sam_schema/schema.json": [
-      "template.yaml",
-      "template.yml"
-    ]
+  "[yaml]": {
+    "editor.insertSpaces": true,
+    "editor.tabSize": 2,
+    "editor.formatOnSave": true
   },
+  "yaml.customTags": [
+    "!Base64",
+    "!Base64 mapping",
+    "!Cidr sequence",
+    "!And sequence",
+    "!Equals sequence",
+    "!If sequence",
+    "!Not sequence",
+    "!Or sequence",
+    "!Condition",
+    "!FindInMap sequence",
+    "!GetAtt",
+    "!GetAtt sequence",
+    "!GetAZs",
+    "!ImportValue",
+    "!Join sequence",
+    "!Select sequence",
+    "!Split sequence",
+    "!Sub",
+    "!Sub sequence",
+    "!Transform mapping",
+    "!Ref"
+  ],
 
   // Terminal settings
   "terminal.integrated.env.osx": {
@@ -79,6 +105,6 @@
     "PYTHONPATH": "${workspaceFolder}/src"
   },
 
-  // AWS settings
-  "aws.samcli.location": "/usr/local/bin/sam"
+  // // AWS settings
+  // "aws.samcli.location": "/usr/local/bin/sam"
 }

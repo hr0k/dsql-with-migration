@@ -31,9 +31,6 @@ test = [
     "requests>=2.32.0",
 ]
 
-# ============================================================================
-# Ruff Configuration
-# ============================================================================
 [tool.ruff]
 # Python version
 target-version = "py313"
@@ -59,6 +56,7 @@ exclude = [
     "*.egg-info",
 ]
 
+#### ruff Linting Configuration ####
 [tool.ruff.lint]
 # Enable rules
 select = [
@@ -151,9 +149,7 @@ max-args = 6
 docstring-code-format = true
 docstring-code-line-length = 80
 
-# ============================================================================
-# Pytest Configuration
-# ============================================================================
+#### pytest Configuration ####
 [tool.pytest.ini_options]
 minversion = "8.0"
 testpaths = ["tests"]
