@@ -17,7 +17,7 @@ Aurora DSQL は各人作成するようにしている。
 ためです。
 localstack など docker によるエミュレータで実現できると状況変化すると考えます。
 
-![システム構成図](./docs/pic/arch.dio.png)
+<img src="./docs/pic/arch.dio.png" alt="システム構成図" width="600">
 
 ## 課題事項
 
@@ -66,14 +66,6 @@ cp samconfig/example.toml samconfig/your-env-name.toml
 vim samconfig/your-env-name.toml  # profile, tagsを編集
 ```
 
-#### 5. DBeaver のインストール（オプション）
-
-DB クライアントツール。DSQL 接続用トークンは以下で生成できる
-
-```bash
-mise dsql-token <your-env-name>
-```
-
 **環境構築は以上。**
 
 ### デプロイ
@@ -87,6 +79,33 @@ aws profile が各自設定済みであることを前提とする。
 mise deploy dev   # 開発環境
 mise deploy <your-env-name>
 ```
+
+template.yaml 内で DB マイグレーションのタイミングを操作しており、  
+DependsOn でアプリケーションより前に実行されるようになっている。
+
+<img src="./docs/pic/cfn_deploy_order.png" alt="デプロイタイムライン" width="600">
+
+#### DBeaver のインストール（オプション）
+
+DB クライアントツールで 作成済みの Aurora DSQL の中を確認できる。
+Aurora DSQL 接続用トークンは以下で生成できるため、DBeaver にセットする
+
+```bash
+mise dsql-token <your-env-name>
+```
+
+トークンの生成
+
+<img src="./docs/pic/generate_token.png" alt="mise dsql-token の実行結果" width="600">
+
+DBeaver のセットアップ
+[参考記事: Developers.IO](https://dev.classmethod.jp/articles/shoma-aurora-dsql-auth-token-dbeaver-access-test/)
+
+<img src="./docs/pic/dbeaver_setup.png" alt="dbeaver のセットアップ" width="600">
+
+SQL で DB マイグレーション履歴テーブルを簡易確認
+
+<img src="./docs/pic/dbeaver_result.png" alt="DBeaver で確認" width="600">
 
 ### マイグレーションファイルの追加
 
@@ -114,7 +133,7 @@ CREATE TABLE comments (
 トラブルシューティング時に手動実行する場合:
 
 ```bash
-mise dsql-migrate <env>
+mise dsql-migrate <your-env-name>
 ```
 
 ### [！！非推奨！！] ローカル PostgreSQL でテスト
@@ -138,7 +157,7 @@ mise local-db-down
 # テスト（カバレッジ付き）
 mise test
 
-# 自動同期モード
+# sam syncによるスタック自動同期
 mise sync <your-env>
 
 # その他のタスクを全て確認する
