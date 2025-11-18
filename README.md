@@ -17,7 +17,7 @@ Aurora DSQL は各人作成するようにしている。
 ためです。
 localstack など docker によるエミュレータで実現できると状況変化すると考えます。
 
-![システム構成図](./docs/pic/arch.dio.png)
+<img src="./docs/pic/arch.dio.png" alt="システム構成図" width="600">
 
 ## 課題事項
 
@@ -82,7 +82,8 @@ mise deploy <your-env-name>
 
 template.yaml 内で DB マイグレーションのタイミングを操作しており、  
 DependsOn でアプリケーションより前に実行されるようになっている。
-![デプロイタイムライン](./docs/pic/cfn_deploy_order.png)
+
+<img src="./docs/pic/cfn_deploy_order.png" alt="デプロイタイムライン" width="600">
 
 #### DBeaver のインストール（オプション）
 
@@ -94,15 +95,17 @@ mise dsql-token <your-env-name>
 ```
 
 トークンの生成
-![mise dsql-token の実行結果](./docs/pic/generate_token.png)
+
+<img src="./docs/pic/generate_token.png" alt="mise dsql-token の実行結果" width="600">
 
 DBeaver のセットアップ
 [参考記事: Developers.IO](https://dev.classmethod.jp/articles/shoma-aurora-dsql-auth-token-dbeaver-access-test/)
 
-![dbeaver のセットアップ](./docs/pic/dbeaver_setup.png)
+<img src="./docs/pic/dbeaver_setup.png" alt="dbeaver のセットアップ" width="600">
 
 SQL で DB マイグレーション履歴テーブルを簡易確認
-![DBeaver で確認](./docs/pic/dbeaver_result.png)
+
+<img src="./docs/pic/dbeaver_result.png" alt="DBeaver で確認" width="600">
 
 ### マイグレーションファイルの追加
 
