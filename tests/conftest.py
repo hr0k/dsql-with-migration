@@ -1,14 +1,12 @@
-"""Global Test Fixtures"""
+"""Global Test Fixtures
+
+このconftest.pyはプロジェクト全体のテスト設定を管理します。
+Python pathの設定はpyproject.tomlのpythonpath設定で管理されています。
+"""
 
 import os
-import sys
-from pathlib import Path
 
 import pytest
-
-# Add src/layers/common to PYTHONPATH for dsql module imports
-project_root = Path(__file__).parent.parent
-sys.path.insert(0, str(project_root / "src" / "layers" / "common"))
 
 
 @pytest.fixture(scope="session")

@@ -1,26 +1,20 @@
-"""
-Unit tests for dsql_client module
-"""
-
-from unittest.mock import MagicMock, patch
-
 import psycopg
 import pytest
 
 
 @pytest.fixture
-def mock_env():
+def mock_env(mocker):
     """Mock env settings for tests"""
-    mock = MagicMock()
+    mock = mocker.MagicMock()
     mock.DSQL_CLUSTER_ENDPOINT = "test-cluster.dsql.us-east-1.on.aws"
     mock.AWS_REGION = "us-east-1"
     return mock
 
 
 @pytest.fixture
-def mock_const():
+def mock_const(mocker):
     """Mock const settings for tests"""
-    mock = MagicMock()
+    mock = mocker.MagicMock()
     mock.DB_NAME = "postgres"
     mock.DB_USER = "admin"
     mock.DB_TOKEN_EXPIRY_SECONDS = 900
@@ -31,28 +25,26 @@ def mock_const():
 class TestGetDsqlConnection:
     """Tests for get_dsql_connection function"""
 
-    @patch("dsql.dsql_client.env")
-    @patch("dsql.dsql_client.const")
-    @patch("dsql.dsql_client.boto3.client")
-    @patch("dsql.dsql_client.psycopg.connect")
-    def test_connection_with_valid_credentials(
-        self, mock_psycopg_connect, mock_boto3_client, mock_const_patch, mock_env_patch, mock_env, mock_const
-    ):
+    def test_connection_with_valid_credentials(self, mocker, mock_env, mock_const):
         """Test successful connection with valid credentials"""
         # Arrange
-        mock_env_patch.DSQL_CLUSTER_ENDPOINT = mock_env.DSQL_CLUSTER_ENDPOINT
-        mock_env_patch.AWS_REGION = mock_env.AWS_REGION
-        mock_const_patch.DB_NAME = mock_const.DB_NAME
-        mock_const_patch.DB_USER = mock_const.DB_USER
-        mock_const_patch.DB_TOKEN_EXPIRY_SECONDS = mock_const.DB_TOKEN_EXPIRY_SECONDS
-        mock_const_patch.DB_SSL_MODE = mock_const.DB_SSL_MODE
+        mocker.patch(
+            "dsql.dsql_client.env", DSQL_CLUSTER_ENDPOINT=mock_env.DSQL_CLUSTER_ENDPOINT, AWS_REGION=mock_env.AWS_REGION
+        )
+        mocker.patch(
+            "dsql.dsql_client.const",
+            DB_NAME=mock_const.DB_NAME,
+            DB_USER=mock_const.DB_USER,
+            DB_TOKEN_EXPIRY_SECONDS=mock_const.DB_TOKEN_EXPIRY_SECONDS,
+            DB_SSL_MODE=mock_const.DB_SSL_MODE,
+        )
 
-        mock_client_instance = MagicMock()
+        mock_client_instance = mocker.MagicMock()
         mock_client_instance.generate_db_connect_admin_auth_token.return_value = "test_token"
-        mock_boto3_client.return_value = mock_client_instance
+        mock_boto3_client = mocker.patch("dsql.dsql_client.boto3.client", return_value=mock_client_instance)
 
-        mock_conn = MagicMock()
-        mock_psycopg_connect.return_value = mock_conn
+        mock_conn = mocker.MagicMock()
+        mock_psycopg_connect = mocker.patch("dsql.dsql_client.psycopg.connect", return_value=mock_conn)
 
         # Act
         from dsql.dsql_client import get_dsql_connection
@@ -76,41 +68,28 @@ class TestGetDsqlConnection:
             autocommit=False,
         )
 
-    @patch("dsql.dsql_client.env")
-    @patch("dsql.dsql_client.boto3.client")
-    def test_connection_without_endpoint(self, mock_boto3_client, mock_env_patch):
-        """Test connection fails when DSQL_CLUSTER_ENDPOINT is not set"""
-        # Arrange
-        mock_env_patch.DSQL_CLUSTER_ENDPOINT = None
-
-        # Act & Assert
-        # Settings validation happens at import, so we need to test differently
-        # For now, just ensure it would raise an error with None
-        with pytest.raises(AttributeError):
-            mock_env_patch.DSQL_CLUSTER_ENDPOINT.split(":")
-
-    @patch("dsql.dsql_client.env")
-    @patch("dsql.dsql_client.const")
-    @patch("dsql.dsql_client.boto3.client")
-    @patch("dsql.dsql_client.psycopg.connect")
-    def test_connection_with_endpoint_containing_port(
-        self, mock_psycopg_connect, mock_boto3_client, mock_const_patch, mock_env_patch, mock_env, mock_const
-    ):
+    def test_connection_with_endpoint_containing_port(self, mocker, mock_env, mock_const):
         """Test connection handles endpoint with port correctly"""
         # Arrange
-        mock_env_patch.DSQL_CLUSTER_ENDPOINT = "test-cluster.dsql.us-east-1.on.aws:5432"
-        mock_env_patch.AWS_REGION = mock_env.AWS_REGION
-        mock_const_patch.DB_NAME = mock_const.DB_NAME
-        mock_const_patch.DB_USER = mock_const.DB_USER
-        mock_const_patch.DB_TOKEN_EXPIRY_SECONDS = mock_const.DB_TOKEN_EXPIRY_SECONDS
-        mock_const_patch.DB_SSL_MODE = mock_const.DB_SSL_MODE
+        mocker.patch(
+            "dsql.dsql_client.env",
+            DSQL_CLUSTER_ENDPOINT="test-cluster.dsql.us-east-1.on.aws:5432",
+            AWS_REGION=mock_env.AWS_REGION,
+        )
+        mocker.patch(
+            "dsql.dsql_client.const",
+            DB_NAME=mock_const.DB_NAME,
+            DB_USER=mock_const.DB_USER,
+            DB_TOKEN_EXPIRY_SECONDS=mock_const.DB_TOKEN_EXPIRY_SECONDS,
+            DB_SSL_MODE=mock_const.DB_SSL_MODE,
+        )
 
-        mock_client_instance = MagicMock()
+        mock_client_instance = mocker.MagicMock()
         mock_client_instance.generate_db_connect_admin_auth_token.return_value = "test_token"
-        mock_boto3_client.return_value = mock_client_instance
+        mocker.patch("dsql.dsql_client.boto3.client", return_value=mock_client_instance)
 
-        mock_conn = MagicMock()
-        mock_psycopg_connect.return_value = mock_conn
+        mock_conn = mocker.MagicMock()
+        mocker.patch("dsql.dsql_client.psycopg.connect", return_value=mock_conn)
 
         # Act
         from dsql.dsql_client import get_dsql_connection
@@ -128,15 +107,18 @@ class TestGetDsqlConnection:
 class TestExecuteQuery:
     """Tests for execute_query function"""
 
-    @patch("dsql.dsql_client.get_dsql_connection")
-    def test_execute_query_with_fetch_results(self, mock_get_connection):
+    def test_execute_query_with_fetch_results(self, mocker):
         """Test execute_query returns results when fetch_results=True"""
         # Arrange
-        mock_conn = MagicMock()
-        mock_cursor = MagicMock()
+        mock_conn = mocker.MagicMock()
+        mock_cursor = mocker.MagicMock()
         mock_cursor.fetchall.return_value = [("user1", "user1@example.com")]
+        mock_cursor.__enter__ = mocker.MagicMock(return_value=mock_cursor)
+        mock_cursor.__exit__ = mocker.MagicMock(return_value=False)
         mock_conn.cursor.return_value = mock_cursor
-        mock_get_connection.return_value = mock_conn
+        mock_conn.__enter__ = mocker.MagicMock(return_value=mock_conn)
+        mock_conn.__exit__ = mocker.MagicMock(return_value=False)
+        mocker.patch("dsql.dsql_client.get_dsql_connection", return_value=mock_conn)
 
         # Act
         from dsql.dsql_client import execute_query
@@ -147,17 +129,18 @@ class TestExecuteQuery:
         assert result == [("user1", "user1@example.com")]
         mock_cursor.execute.assert_called_once_with("SELECT * FROM users")
         mock_cursor.fetchall.assert_called_once()
-        mock_cursor.close.assert_called_once()
-        mock_conn.close.assert_called_once()
 
-    @patch("dsql.dsql_client.get_dsql_connection")
-    def test_execute_query_without_fetch_results(self, mock_get_connection):
+    def test_execute_query_without_fetch_results(self, mocker):
         """Test execute_query commits when fetch_results=False"""
         # Arrange
-        mock_conn = MagicMock()
-        mock_cursor = MagicMock()
+        mock_conn = mocker.MagicMock()
+        mock_cursor = mocker.MagicMock()
+        mock_cursor.__enter__ = mocker.MagicMock(return_value=mock_cursor)
+        mock_cursor.__exit__ = mocker.MagicMock(return_value=False)
         mock_conn.cursor.return_value = mock_cursor
-        mock_get_connection.return_value = mock_conn
+        mock_conn.__enter__ = mocker.MagicMock(return_value=mock_conn)
+        mock_conn.__exit__ = mocker.MagicMock(return_value=False)
+        mocker.patch("dsql.dsql_client.get_dsql_connection", return_value=mock_conn)
 
         # Act
         from dsql.dsql_client import execute_query
@@ -174,18 +157,19 @@ class TestExecuteQuery:
             "INSERT INTO users (id, username) VALUES (%s, %s)", ("123", "test_user")
         )
         mock_conn.commit.assert_called_once()
-        mock_cursor.close.assert_called_once()
-        mock_conn.close.assert_called_once()
 
-    @patch("dsql.dsql_client.get_dsql_connection")
-    def test_execute_query_rollback_on_error(self, mock_get_connection):
+    def test_execute_query_rollback_on_error(self, mocker):
         """Test execute_query rolls back on error"""
         # Arrange
-        mock_conn = MagicMock()
-        mock_cursor = MagicMock()
+        mock_conn = mocker.MagicMock()
+        mock_cursor = mocker.MagicMock()
         mock_cursor.execute.side_effect = Exception("Database error")
+        mock_cursor.__enter__ = mocker.MagicMock(return_value=mock_cursor)
+        mock_cursor.__exit__ = mocker.MagicMock(return_value=False)
         mock_conn.cursor.return_value = mock_cursor
-        mock_get_connection.return_value = mock_conn
+        mock_conn.__enter__ = mocker.MagicMock(return_value=mock_conn)
+        mock_conn.__exit__ = mocker.MagicMock(return_value=False)
+        mocker.patch("dsql.dsql_client.get_dsql_connection", return_value=mock_conn)
 
         # Act & Assert
         from dsql.dsql_client import execute_query
@@ -194,24 +178,24 @@ class TestExecuteQuery:
             execute_query("SELECT * FROM users")
 
         mock_conn.rollback.assert_called_once()
-        mock_conn.close.assert_called_once()
 
 
 class TestExecuteQueryRetry:
     """Tests for execute_query retry functionality"""
 
-    @patch("dsql.dsql_client.const")
-    @patch("dsql.dsql_client.get_dsql_connection")
-    def test_execute_query_retries_on_operational_error(self, mock_get_connection, mock_const):
+    def test_execute_query_retries_on_operational_error(self, mocker):
         """Test execute_query retries on OperationalError and eventually succeeds"""
         # Arrange
-        mock_const.QUERY_RETRY_ATTEMPTS = 3
-        mock_const.QUERY_RETRY_MIN_WAIT = 1
-        mock_const.QUERY_RETRY_MAX_WAIT = 10
-        mock_const.QUERY_RETRY_MULTIPLIER = 2
+        mocker.patch(
+            "dsql.dsql_client.const",
+            QUERY_RETRY_ATTEMPTS=3,
+            QUERY_RETRY_MIN_WAIT=1,
+            QUERY_RETRY_MAX_WAIT=10,
+            QUERY_RETRY_MULTIPLIER=2,
+        )
 
-        mock_conn = MagicMock()
-        mock_cursor = MagicMock()
+        mock_conn = mocker.MagicMock()
+        mock_cursor = mocker.MagicMock()
 
         # First 2 attempts fail with OperationalError, 3rd succeeds
         mock_cursor.execute.side_effect = [
@@ -220,8 +204,12 @@ class TestExecuteQueryRetry:
             None,  # 3rd attempt succeeds
         ]
         mock_cursor.fetchall.return_value = [("user1", "user1@example.com")]
+        mock_cursor.__enter__ = mocker.MagicMock(return_value=mock_cursor)
+        mock_cursor.__exit__ = mocker.MagicMock(return_value=False)
         mock_conn.cursor.return_value = mock_cursor
-        mock_get_connection.return_value = mock_conn
+        mock_conn.__enter__ = mocker.MagicMock(return_value=mock_conn)
+        mock_conn.__exit__ = mocker.MagicMock(return_value=False)
+        mocker.patch("dsql.dsql_client.get_dsql_connection", return_value=mock_conn)
 
         # Act
         from dsql.dsql_client import execute_query
@@ -233,21 +221,26 @@ class TestExecuteQueryRetry:
         assert mock_cursor.execute.call_count == 3
         assert mock_conn.rollback.call_count == 2  # Rollback on first 2 failures
 
-    @patch("dsql.dsql_client.const")
-    @patch("dsql.dsql_client.get_dsql_connection")
-    def test_execute_query_no_retry_on_integrity_error(self, mock_get_connection, mock_const):
+    def test_execute_query_no_retry_on_integrity_error(self, mocker):
         """Test execute_query does not retry on IntegrityError"""
         # Arrange
-        mock_const.QUERY_RETRY_ATTEMPTS = 3
-        mock_const.QUERY_RETRY_MIN_WAIT = 1
-        mock_const.QUERY_RETRY_MAX_WAIT = 10
-        mock_const.QUERY_RETRY_MULTIPLIER = 2
+        mocker.patch(
+            "dsql.dsql_client.const",
+            QUERY_RETRY_ATTEMPTS=3,
+            QUERY_RETRY_MIN_WAIT=1,
+            QUERY_RETRY_MAX_WAIT=10,
+            QUERY_RETRY_MULTIPLIER=2,
+        )
 
-        mock_conn = MagicMock()
-        mock_cursor = MagicMock()
+        mock_conn = mocker.MagicMock()
+        mock_cursor = mocker.MagicMock()
         mock_cursor.execute.side_effect = psycopg.IntegrityError("Unique constraint violation")
+        mock_cursor.__enter__ = mocker.MagicMock(return_value=mock_cursor)
+        mock_cursor.__exit__ = mocker.MagicMock(return_value=False)
         mock_conn.cursor.return_value = mock_cursor
-        mock_get_connection.return_value = mock_conn
+        mock_conn.__enter__ = mocker.MagicMock(return_value=mock_conn)
+        mock_conn.__exit__ = mocker.MagicMock(return_value=False)
+        mocker.patch("dsql.dsql_client.get_dsql_connection", return_value=mock_conn)
 
         # Act & Assert
         from dsql.dsql_client import execute_query
@@ -259,21 +252,26 @@ class TestExecuteQueryRetry:
         assert mock_cursor.execute.call_count == 1
         mock_conn.rollback.assert_called_once()
 
-    @patch("dsql.dsql_client.const")
-    @patch("dsql.dsql_client.get_dsql_connection")
-    def test_execute_query_no_retry_on_programming_error(self, mock_get_connection, mock_const):
+    def test_execute_query_no_retry_on_programming_error(self, mocker):
         """Test execute_query does not retry on ProgrammingError"""
         # Arrange
-        mock_const.QUERY_RETRY_ATTEMPTS = 3
-        mock_const.QUERY_RETRY_MIN_WAIT = 1
-        mock_const.QUERY_RETRY_MAX_WAIT = 10
-        mock_const.QUERY_RETRY_MULTIPLIER = 2
+        mocker.patch(
+            "dsql.dsql_client.const",
+            QUERY_RETRY_ATTEMPTS=3,
+            QUERY_RETRY_MIN_WAIT=1,
+            QUERY_RETRY_MAX_WAIT=10,
+            QUERY_RETRY_MULTIPLIER=2,
+        )
 
-        mock_conn = MagicMock()
-        mock_cursor = MagicMock()
+        mock_conn = mocker.MagicMock()
+        mock_cursor = mocker.MagicMock()
         mock_cursor.execute.side_effect = psycopg.ProgrammingError("Syntax error")
+        mock_cursor.__enter__ = mocker.MagicMock(return_value=mock_cursor)
+        mock_cursor.__exit__ = mocker.MagicMock(return_value=False)
         mock_conn.cursor.return_value = mock_cursor
-        mock_get_connection.return_value = mock_conn
+        mock_conn.__enter__ = mocker.MagicMock(return_value=mock_conn)
+        mock_conn.__exit__ = mocker.MagicMock(return_value=False)
+        mocker.patch("dsql.dsql_client.get_dsql_connection", return_value=mock_conn)
 
         # Act & Assert
         from dsql.dsql_client import execute_query
@@ -285,22 +283,27 @@ class TestExecuteQueryRetry:
         assert mock_cursor.execute.call_count == 1
         mock_conn.rollback.assert_called_once()
 
-    @patch("dsql.dsql_client.const")
-    @patch("dsql.dsql_client.get_dsql_connection")
-    def test_execute_query_max_retries_exceeded(self, mock_get_connection, mock_const):
+    def test_execute_query_max_retries_exceeded(self, mocker):
         """Test execute_query fails after max retries exceeded"""
         # Arrange
-        mock_const.QUERY_RETRY_ATTEMPTS = 3
-        mock_const.QUERY_RETRY_MIN_WAIT = 1
-        mock_const.QUERY_RETRY_MAX_WAIT = 10
-        mock_const.QUERY_RETRY_MULTIPLIER = 2
+        mocker.patch(
+            "dsql.dsql_client.const",
+            QUERY_RETRY_ATTEMPTS=3,
+            QUERY_RETRY_MIN_WAIT=1,
+            QUERY_RETRY_MAX_WAIT=10,
+            QUERY_RETRY_MULTIPLIER=2,
+        )
 
-        mock_conn = MagicMock()
-        mock_cursor = MagicMock()
+        mock_conn = mocker.MagicMock()
+        mock_cursor = mocker.MagicMock()
         # All attempts fail with OperationalError
         mock_cursor.execute.side_effect = psycopg.OperationalError("Connection lost")
+        mock_cursor.__enter__ = mocker.MagicMock(return_value=mock_cursor)
+        mock_cursor.__exit__ = mocker.MagicMock(return_value=False)
         mock_conn.cursor.return_value = mock_cursor
-        mock_get_connection.return_value = mock_conn
+        mock_conn.__enter__ = mocker.MagicMock(return_value=mock_conn)
+        mock_conn.__exit__ = mocker.MagicMock(return_value=False)
+        mocker.patch("dsql.dsql_client.get_dsql_connection", return_value=mock_conn)
 
         # Act & Assert
         from dsql.dsql_client import execute_query

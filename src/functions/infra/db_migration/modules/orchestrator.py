@@ -1,5 +1,3 @@
-from contextlib import closing
-
 from aws_lambda_powertools import Logger
 
 from dsql.dsql_client import get_dsql_connection
@@ -13,9 +11,16 @@ logger = Logger(level=env.LOG_LEVEL)
 
 
 def run_migrations():
+    """DBマイグレーションを実行する
+
+    Returns
+    -------
+    dict
+        マイグレーションの結果情報
+    """
     wait_for_dsql_ready()
 
-    with closing(get_dsql_connection()) as conn, closing(conn.cursor()) as cursor:
+    with get_dsql_connection() as conn, conn.cursor() as cursor:
         init_migration_table(cursor)
         conn.commit()
 

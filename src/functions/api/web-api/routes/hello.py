@@ -22,28 +22,23 @@ def handler(_event, _context: LambdaContext) -> dict:
 
     try:
         # DSQL接続テスト
-        conn = get_dsql_connection()
-        cursor = conn.cursor()
+        with get_dsql_connection() as conn, conn.cursor() as cursor:
+            # バージョン情報を取得
+            cursor.execute("SELECT version()")
+            version = cursor.fetchone()
 
-        # バージョン情報を取得
-        cursor.execute("SELECT version()")
-        version = cursor.fetchone()
+            logger.info(
+                "Successfully connected to DSQL",
+                extra={"extra_data": {"database_version": version[0] if version else "Unknown"}},
+            )
 
-        cursor.close()
-        conn.close()
-
-        logger.info(
-            "Successfully connected to DSQL",
-            extra={"database_version": version[0] if version else "Unknown"},
-        )
-
-        return {
-            "statusCode": HTTPStatus.OK,
-            "body": {
-                "message": "Hello from DSQL!",
-                "database_version": version[0] if version else "Unknown",
-            },
-        }
+            return {
+                "statusCode": HTTPStatus.OK,
+                "body": {
+                    "message": "Hello from DSQL!",
+                    "database_version": version[0] if version else "Unknown",
+                },
+            }
 
     except Exception as e:
         logger.exception("Failed to connect to DSQL")

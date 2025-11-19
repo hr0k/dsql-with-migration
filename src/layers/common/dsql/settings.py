@@ -6,7 +6,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class EnvSettings(BaseSettings):
-    """環境変数設定（Lambda環境変数から読み込み）"""
+    """環境変数"""
 
     model_config = SettingsConfigDict(
         env_file=".env" if Path(".env").exists() else None,
@@ -16,23 +16,23 @@ class EnvSettings(BaseSettings):
         validate_default=False,
     )
 
-    AWS_REGION: str = Field(default="us-east-1", description="AWSリージョン")
+    AWS_REGION: str = Field(default="ap-northeast-1", description="AWSリージョン")
     AWS_PROFILE: str | None = Field(default=None, description="AWSプロファイル（ローカル開発用）")
     DSQL_CLUSTER_ENDPOINT: str = Field(default="", description="DSQLクラスターエンドポイント")
     DSQL_CLUSTER_ARN: str = Field(default="", description="DSQLクラスターARN")
 
     @field_validator("DSQL_CLUSTER_ENDPOINT")
     @classmethod
-    def validate_endpoint(cls, v: str) -> str:
+    def validate_endpoint(cls, value: str) -> str:
         if os.environ.get("PYTEST_CURRENT_TEST"):
-            return v
-        if os.environ.get("AWS_LAMBDA_FUNCTION_NAME") and not v:
+            return value
+        if os.environ.get("AWS_LAMBDA_FUNCTION_NAME") and not value:
             raise ValueError("DSQL_CLUSTER_ENDPOINT is required in Lambda environment")
-        return v
+        return value
 
 
 class ConstSettings(BaseModel):
-    """定数設定（変更されない設定値）"""
+    """定数"""
 
     DB_NAME: str = "postgres"
     DB_USER: str = "admin"
@@ -48,5 +48,3 @@ class ConstSettings(BaseModel):
 
 env = EnvSettings()
 const = ConstSettings()
-
-__all__ = ["const", "env"]
