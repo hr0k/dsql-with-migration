@@ -162,16 +162,9 @@ python_functions = ["test_*"]
 # src/functions/api/web-apiを含めることでLambda関数のモジュール(routes.*)をインポート可能にする
 pythonpath = ["src", "src/layers/common", "src/functions/api/web-api"]
 
-# Markers
-markers = [
-    "unit: Unit tests (fast, no external dependencies)",
-    "integration: Integration tests (require deployed stack)",
-]
-
 # Output options
 addopts = [
     "-v",
-    "--strict-markers",
     "--tb=short",
     "--color=yes",
 ]
