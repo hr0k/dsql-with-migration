@@ -1,7 +1,6 @@
 """Aurora DSQL Client Module"""
 
 import re
-from contextlib import closing
 
 import boto3
 import psycopg
@@ -119,16 +118,10 @@ def execute_query(query, params=None, fetch_results=True):
         データ整合性エラー（即座に失敗）
     psycopg.ProgrammingError
         SQL構文エラー（即座に失敗）
-
-    Notes
-    -----
-    - psycopg.OperationalErrorの場合、自動的にリトライします（最大3回、Exponential Backoff）
-    - IntegrityErrorやProgrammingErrorなど、リトライしても解決しないエラーは即座に失敗します
-    - DSQLはトランザクションをサポートしていないため、一時的なエラーでのリトライが重要です
     """
-    with closing(get_dsql_connection()) as conn:
+    with get_dsql_connection() as conn:
         try:
-            with closing(conn.cursor()) as cursor:
+            with conn.cursor() as cursor:
                 cursor.execute(query, params) if params else cursor.execute(query)
 
                 if fetch_results:
@@ -148,7 +141,7 @@ def execute_query(query, params=None, fetch_results=True):
             # リトライ不可能なエラー（データ整合性エラー、SQL構文エラー等）
             conn.rollback()
             logger.error(
-                f"Non-retryable error occurred: {type(e).__name__}",
+                "Non-retryable error occurred",
                 extra={
                     "extra_data": {
                         "query": query[:100],

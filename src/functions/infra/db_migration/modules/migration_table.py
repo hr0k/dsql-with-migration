@@ -1,4 +1,5 @@
 def init_migration_table(cursor):
+    """マイグレーション管理テーブルを初期化"""
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS schema_migrations (
             version VARCHAR(255) PRIMARY KEY,

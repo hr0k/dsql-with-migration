@@ -2,13 +2,9 @@ import time
 
 from aws_lambda_powertools import Logger
 
+from dsql.utils import calculate_execution_time_ms, get_timestamp, mask_sensitive_info
 from modules.file_manager import calculate_checksum
 from modules.migration_table import get_migration_status
-from modules.utils import (
-    calculate_execution_time_ms,
-    get_timestamp,
-    mask_sensitive_info,
-)
 from settings import const, env
 
 logger = Logger(level=env.LOG_LEVEL)
@@ -48,7 +44,7 @@ def record_migration_result(
                 executed_at,
                 execution_time_ms,
                 error_message,
-                get_timestamp(),
+                get_timestamp(const.TIMESTAMP_FORMAT),
             ),
         )
         conn.commit()
@@ -64,7 +60,7 @@ def apply_migration(conn, cursor, migration):
     """マイグレーションを適用"""
     checksum = calculate_checksum(migration["path"])
     start_time = time.time()
-    executed_at = get_timestamp()
+    executed_at = get_timestamp(const.TIMESTAMP_FORMAT)
 
     try:
         with migration["path"].open() as f:

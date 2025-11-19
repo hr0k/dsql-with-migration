@@ -159,7 +159,8 @@ python_functions = ["test_*"]
 
 # Python path for imports
 # src/layers/commonを含めることでLayerのモジュール(dsql.*)をインポート可能にする
-pythonpath = ["src", "src/layers/common"]
+# src/functions/api/web-apiを含めることでLambda関数のモジュール(routes.*)をインポート可能にする
+pythonpath = ["src", "src/layers/common", "src/functions/api/web-api"]
 
 # Markers
 markers = [

@@ -9,9 +9,9 @@ logger = Logger(level=env.LOG_LEVEL)
 
 def lambda_handler(event, context):
     if "RequestType" in event:
-        # CloudFormation Custom Resource
+        # CloudFormation Custom Resourceで実行
         helper(event, context)
     else:
-        # Manual invocation
+        # 手動実行
         logger.info("Manual invocation: Executing migration")
         return run_migrations()

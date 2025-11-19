@@ -1,10 +1,9 @@
 import time
-from contextlib import closing
 
 from aws_lambda_powertools import Logger
 
 from dsql.dsql_client import get_dsql_connection
-from modules.utils import mask_sensitive_info
+from dsql.utils import mask_sensitive_info
 from settings import const, env
 
 logger = Logger(level=env.LOG_LEVEL)
@@ -20,7 +19,7 @@ def wait_for_dsql_ready(max_attempts: int | None = None):
     for attempt in range(1, max_attempts + 1):
         try:
             logger.info(f"Attempt {attempt}/{max_attempts}: Testing DSQL connection...")
-            with closing(get_dsql_connection()) as conn, closing(conn.cursor()) as cursor:
+            with get_dsql_connection() as conn, conn.cursor() as cursor:
                 cursor.execute("SELECT 1")
                 cursor.fetchone()
             logger.info(f"✅ DSQL cluster ready (attempt {attempt})")

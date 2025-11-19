@@ -49,6 +49,13 @@
   // Pytest - automatically reads pyproject.toml
   "python.testing.pytestEnabled": true,
   "python.testing.unittestEnabled": false,
+  "python.testing.pytestArgs": [
+    "-c",
+    "${workspaceFolder}/pyproject.toml",
+    "--rootdir=${workspaceFolder}",
+    "tests"
+  ],
+  "python.testing.cwd": "${workspaceFolder}",
 
 
   // Files to exclude
