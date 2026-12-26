@@ -20,7 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.2 # v10 のメジャータグは提供されていない
         with:
           python-version: "3.13"
           enable-cache: true
