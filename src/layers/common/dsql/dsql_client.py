@@ -1,18 +1,22 @@
-"""Aurora DSQL Client Module"""
+"""Aurora DSQL Client Module
 
-import re
+接続には公式の Aurora DSQL Connector for Python（aurora_dsql_psycopg）を使う。
+IAM 認証トークンは接続ごとにコネクタが生成するため、自前でのトークン生成は行わない。
+OCC 競合などのリトライはコネクタの対象外のため、tenacity で行う。
+"""
 
-import boto3
+import aurora_dsql_psycopg as dsql
 import psycopg
 from aws_lambda_powertools import Logger
 from tenacity import (
     retry,
-    retry_if_exception_type,
+    retry_if_exception,
     stop_after_attempt,
     wait_exponential,
 )
 
 from dsql.settings import const, env
+from dsql.utils import mask_sensitive_info
 
 logger = Logger(service="dsql_client")
 
@@ -36,50 +40,54 @@ def log_retry_attempt(retry_state):
     )
 
 
-def mask_token_in_error(error_message: str) -> str:
-    """エラーメッセージの情報をマスク
+def is_retryable_error(error: BaseException) -> bool:
+    """リトライ対象のエラーか判定
+
+    psycopg.OperationalError（接続エラー、SQLSTATE 40001 など）に加えて、
+    psycopg が既知の例外クラスに対応付けられない DSQL 独自の OCC エラー（OC000 / OC001）も対象にする。
 
     Parameters
     ----------
-    error_message : str
-        エラーメッセージ
+    error : BaseException
+        発生した例外
 
     Returns
     -------
-    str
-        マスク済みエラーメッセージ
+    bool
+        リトライ対象であれば True
     """
-    # パスワードパラメータを含むパターンをマスク
-    masked = re.sub(r"password=[^\s&]+", "password=***", error_message)
-    # クエリパラメータ形式のトークンをマスク
-    return re.sub(r"Action=DbConnect[^\s]+", "Action=DbConnect***", masked)
+    if isinstance(error, psycopg.OperationalError):
+        return True
+    return isinstance(error, Exception) and dsql.is_occ_error(error)
 
 
 def get_dsql_connection():
-    """Aurora DSQL接続を取得（IAM認証）"""
+    """Aurora DSQL接続を取得（IAM認証）
+
+    IAM 認証トークンは aurora_dsql_psycopg が接続時に生成する（user が admin の場合は admin 用トークン）。
+
+    Returns
+    -------
+    psycopg.Connection
+        Aurora DSQL への接続
+    """
     endpoint = env.DSQL_CLUSTER_ENDPOINT
     host = endpoint.split(":")[0] if ":" in endpoint else endpoint
 
-    client = boto3.client("dsql", region_name=env.AWS_REGION)
-    password_token = client.generate_db_connect_admin_auth_token(
-        Hostname=host,
-        Region=env.AWS_REGION,
-        ExpiresIn=const.DB_TOKEN_EXPIRY_SECONDS,
-    )
-
     try:
-        return psycopg.connect(
+        return dsql.connect(
             host=host,
+            region=env.AWS_REGION,
             dbname=const.DB_NAME,
             user=const.DB_USER,
-            password=password_token,
+            token_duration_secs=const.DB_TOKEN_EXPIRY_SECONDS,
             sslmode=const.DB_SSL_MODE,
             autocommit=False,
         )
-    except Exception as e:
-        # トークンをマスクして再raise
-        masked_error = mask_token_in_error(str(e))
-        raise type(e)(masked_error) from None
+    except psycopg.Error as e:
+        # エラーメッセージにトークンが含まれる場合に備えてマスクして再raise
+        # （トークン生成時の botocore の例外はトークンを含まないためそのまま送出する）
+        raise type(e)(mask_sensitive_info(str(e))) from None
 
 
 @retry(
@@ -89,7 +97,7 @@ def get_dsql_connection():
         min=const.QUERY_RETRY_MIN_WAIT,
         max=const.QUERY_RETRY_MAX_WAIT,
     ),
-    retry=retry_if_exception_type(psycopg.OperationalError),
+    retry=retry_if_exception(is_retryable_error),
     before_sleep=log_retry_attempt,
     reraise=True,
 )
@@ -114,6 +122,8 @@ def execute_query(query, params=None, fetch_results=True):
     ------
     psycopg.OperationalError
         一時的なエラー（リトライ後も失敗した場合）
+    psycopg.Error
+        OCC 競合エラー（OC000 / OC001。リトライ後も失敗した場合）
     psycopg.IntegrityError
         データ整合性エラー（即座に失敗）
     psycopg.ProgrammingError

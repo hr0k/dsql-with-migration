@@ -22,29 +22,36 @@ def mock_const(mocker):
     return mock
 
 
+class OccError(psycopg.Error):
+    """DSQL独自のOCCエラー（OC000）を模した例外"""
+
+    sqlstate = "OC000"
+
+
+def _patch_settings(mocker, mock_env, mock_const, endpoint=None):
+    mocker.patch(
+        "dsql.dsql_client.env",
+        DSQL_CLUSTER_ENDPOINT=endpoint or mock_env.DSQL_CLUSTER_ENDPOINT,
+        AWS_REGION=mock_env.AWS_REGION,
+    )
+    mocker.patch(
+        "dsql.dsql_client.const",
+        DB_NAME=mock_const.DB_NAME,
+        DB_USER=mock_const.DB_USER,
+        DB_TOKEN_EXPIRY_SECONDS=mock_const.DB_TOKEN_EXPIRY_SECONDS,
+        DB_SSL_MODE=mock_const.DB_SSL_MODE,
+    )
+
+
 class TestGetDsqlConnection:
     """Tests for get_dsql_connection function"""
 
-    def test_connection_with_valid_credentials(self, mocker, mock_env, mock_const):
-        """Test successful connection with valid credentials"""
+    def test_connection_uses_dsql_connector(self, mocker, mock_env, mock_const):
+        """Test connection is created via aurora_dsql_psycopg.connect"""
         # Arrange
-        mocker.patch(
-            "dsql.dsql_client.env", DSQL_CLUSTER_ENDPOINT=mock_env.DSQL_CLUSTER_ENDPOINT, AWS_REGION=mock_env.AWS_REGION
-        )
-        mocker.patch(
-            "dsql.dsql_client.const",
-            DB_NAME=mock_const.DB_NAME,
-            DB_USER=mock_const.DB_USER,
-            DB_TOKEN_EXPIRY_SECONDS=mock_const.DB_TOKEN_EXPIRY_SECONDS,
-            DB_SSL_MODE=mock_const.DB_SSL_MODE,
-        )
-
-        mock_client_instance = mocker.MagicMock()
-        mock_client_instance.generate_db_connect_admin_auth_token.return_value = "test_token"
-        mock_boto3_client = mocker.patch("dsql.dsql_client.boto3.client", return_value=mock_client_instance)
-
+        _patch_settings(mocker, mock_env, mock_const)
         mock_conn = mocker.MagicMock()
-        mock_psycopg_connect = mocker.patch("dsql.dsql_client.psycopg.connect", return_value=mock_conn)
+        mock_connect = mocker.patch("dsql.dsql_client.dsql.connect", return_value=mock_conn)
 
         # Act
         from dsql.dsql_client import get_dsql_connection
@@ -53,17 +60,12 @@ class TestGetDsqlConnection:
 
         # Assert
         assert result == mock_conn
-        mock_boto3_client.assert_called_once_with("dsql", region_name="us-east-1")
-        mock_client_instance.generate_db_connect_admin_auth_token.assert_called_once_with(
-            Hostname="test-cluster.dsql.us-east-1.on.aws",
-            Region="us-east-1",
-            ExpiresIn=900,
-        )
-        mock_psycopg_connect.assert_called_once_with(
+        mock_connect.assert_called_once_with(
             host="test-cluster.dsql.us-east-1.on.aws",
+            region="us-east-1",
             dbname="postgres",
             user="admin",
-            password="test_token",
+            token_duration_secs=900,
             sslmode="require",
             autocommit=False,
         )
@@ -71,25 +73,8 @@ class TestGetDsqlConnection:
     def test_connection_with_endpoint_containing_port(self, mocker, mock_env, mock_const):
         """Test connection handles endpoint with port correctly"""
         # Arrange
-        mocker.patch(
-            "dsql.dsql_client.env",
-            DSQL_CLUSTER_ENDPOINT="test-cluster.dsql.us-east-1.on.aws:5432",
-            AWS_REGION=mock_env.AWS_REGION,
-        )
-        mocker.patch(
-            "dsql.dsql_client.const",
-            DB_NAME=mock_const.DB_NAME,
-            DB_USER=mock_const.DB_USER,
-            DB_TOKEN_EXPIRY_SECONDS=mock_const.DB_TOKEN_EXPIRY_SECONDS,
-            DB_SSL_MODE=mock_const.DB_SSL_MODE,
-        )
-
-        mock_client_instance = mocker.MagicMock()
-        mock_client_instance.generate_db_connect_admin_auth_token.return_value = "test_token"
-        mocker.patch("dsql.dsql_client.boto3.client", return_value=mock_client_instance)
-
-        mock_conn = mocker.MagicMock()
-        mocker.patch("dsql.dsql_client.psycopg.connect", return_value=mock_conn)
+        _patch_settings(mocker, mock_env, mock_const, endpoint="test-cluster.dsql.us-east-1.on.aws:5432")
+        mock_connect = mocker.patch("dsql.dsql_client.dsql.connect", return_value=mocker.MagicMock())
 
         # Act
         from dsql.dsql_client import get_dsql_connection
@@ -97,11 +82,60 @@ class TestGetDsqlConnection:
         get_dsql_connection()
 
         # Assert
-        mock_client_instance.generate_db_connect_admin_auth_token.assert_called_once_with(
-            Hostname="test-cluster.dsql.us-east-1.on.aws",
-            Region="us-east-1",
-            ExpiresIn=900,
+        assert mock_connect.call_args.kwargs["host"] == "test-cluster.dsql.us-east-1.on.aws"
+
+    def test_connection_error_masks_token(self, mocker, mock_env, mock_const):
+        """Test token in psycopg error message is masked"""
+        # Arrange
+        _patch_settings(mocker, mock_env, mock_const)
+        mocker.patch(
+            "dsql.dsql_client.dsql.connect",
+            side_effect=psycopg.OperationalError("connection failed: password=secret-token host=x"),
         )
+
+        # Act & Assert
+        from dsql.dsql_client import get_dsql_connection
+
+        with pytest.raises(psycopg.OperationalError) as exc_info:
+            get_dsql_connection()
+
+        assert "secret-token" not in str(exc_info.value)
+        assert "password=***" in str(exc_info.value)
+
+    def test_token_generation_error_is_raised_as_is(self, mocker, mock_env, mock_const):
+        """Test non-psycopg errors (e.g. token generation failure) are raised unchanged"""
+        # Arrange
+        _patch_settings(mocker, mock_env, mock_const)
+        error = ValueError("Missing required parameters: region")
+        mocker.patch("dsql.dsql_client.dsql.connect", side_effect=error)
+
+        # Act & Assert
+        from dsql.dsql_client import get_dsql_connection
+
+        with pytest.raises(ValueError) as exc_info:
+            get_dsql_connection()
+
+        assert exc_info.value is error
+
+
+class TestIsRetryableError:
+    """Tests for is_retryable_error function"""
+
+    def test_operational_error_is_retryable(self):
+        from dsql.dsql_client import is_retryable_error
+
+        assert is_retryable_error(psycopg.OperationalError("Connection lost"))
+
+    def test_occ_error_is_retryable(self):
+        from dsql.dsql_client import is_retryable_error
+
+        assert is_retryable_error(OccError("change conflicts with another transaction"))
+
+    def test_other_errors_are_not_retryable(self):
+        from dsql.dsql_client import is_retryable_error
+
+        assert not is_retryable_error(psycopg.ProgrammingError("Syntax error"))
+        assert not is_retryable_error(ValueError("other"))
 
 
 class TestExecuteQuery:
@@ -314,3 +348,35 @@ class TestExecuteQueryRetry:
         # Should try 3 times (max retries)
         assert mock_cursor.execute.call_count == 3
         assert mock_conn.rollback.call_count == 3
+
+    def test_execute_query_retries_on_occ_error(self, mocker):
+        """Test execute_query retries on DSQL OCC error (OC000) and eventually succeeds"""
+        # Arrange
+        mocker.patch(
+            "dsql.dsql_client.const",
+            QUERY_RETRY_ATTEMPTS=3,
+            QUERY_RETRY_MIN_WAIT=1,
+            QUERY_RETRY_MAX_WAIT=10,
+            QUERY_RETRY_MULTIPLIER=2,
+        )
+
+        mock_conn = mocker.MagicMock()
+        mock_cursor = mocker.MagicMock()
+        mock_conn.commit.side_effect = [OccError("change conflicts with another transaction"), None]
+        mock_cursor.__enter__ = mocker.MagicMock(return_value=mock_cursor)
+        mock_cursor.__exit__ = mocker.MagicMock(return_value=False)
+        mock_conn.cursor.return_value = mock_cursor
+        mock_conn.__enter__ = mocker.MagicMock(return_value=mock_conn)
+        mock_conn.__exit__ = mocker.MagicMock(return_value=False)
+        mocker.patch("dsql.dsql_client.get_dsql_connection", return_value=mock_conn)
+
+        # Act
+        from dsql.dsql_client import execute_query
+
+        result = execute_query("UPDATE users SET username = %s", ("new",), fetch_results=False)
+
+        # Assert
+        assert result is None
+        assert mock_cursor.execute.call_count == 2
+        assert mock_conn.commit.call_count == 2
+        mock_conn.rollback.assert_called_once()
