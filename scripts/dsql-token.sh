@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
+    echo "Usage: ./scripts/dsql-token.sh <env>"
+    echo "DBeaver 用の DSQL 認証トークンを生成する"
+    exit 0
+fi
+
+# mise と同じく .env があれば読み込む
+if [ -f .env ]; then
+    set -a
+    # shellcheck source=/dev/null
+    . ./.env
+    set +a
+fi
+
+if [ $# -eq 0 ]; then
+    echo "❌ Environment name required"
+    echo "Usage: ./scripts/dsql-token.sh <env>"
+    echo "Available: $(ls -1 samconfig/*.toml 2>/dev/null | xargs -n 1 basename | sed 's/.toml$//' | tr '\n' ' ')"
+    exit 1
+fi
+
+ENV=$1
+DIRNAME=$(basename "$(pwd)")
+STACK_NAME="${ENV}-${DIRNAME}"
+CONFIG_FILE="samconfig/${ENV}.toml"
+
+if [ ! -f "$CONFIG_FILE" ]; then
+    echo "❌ Config file not found: ${CONFIG_FILE}"
+    exit 1
+fi
+
+# Get AWS profile from config file
+AWS_PROFILE=$(grep -E "^profile" "$CONFIG_FILE" | sed 's/#.*//' | sed 's/.*= *"\([^"]*\)".*/\1/')
+
+if [ -z "$AWS_PROFILE" ]; then
+    echo "❌ Error: Could not find AWS profile in ${CONFIG_FILE}"
+    exit 1
+fi
+
+echo "🔍 Retrieving DSQL cluster endpoint from stack: ${STACK_NAME}"
+echo "   Using AWS profile: ${AWS_PROFILE}"
+echo ""
+
+# Get DSQL endpoint from CloudFormation outputs
+DSQL_ENDPOINT=$(aws cloudformation describe-stacks \
+    --stack-name "$STACK_NAME" \
+    --profile "$AWS_PROFILE" \
+    --query "Stacks[0].Outputs[?OutputKey=='DSQLClusterEndpoint'].OutputValue" \
+    --output text 2>/dev/null)
+
+if [ -z "$DSQL_ENDPOINT" ] || [ "$DSQL_ENDPOINT" == "None" ]; then
+    echo "❌ DSQL endpoint not found. Deploy stack first: ./scripts/deploy.sh ${ENV}"
+    exit 1
+fi
+
+# Get AWS region from stack (extract from StackId ARN)
+AWS_REGION=$(aws cloudformation describe-stacks \
+    --stack-name "$STACK_NAME" \
+    --profile "$AWS_PROFILE" \
+    --query "Stacks[0].StackId" \
+    --output text 2>/dev/null | cut -d: -f4)
+
+echo "✅ Found DSQL cluster:"
+echo "   Endpoint: ${DSQL_ENDPOINT}"
+echo "   Region: ${AWS_REGION}"
+echo ""
+
+# Generate authentication token
+echo "🔑 Generating authentication token (expires in 3600 seconds)..."
+TOKEN=$(aws dsql generate-db-connect-admin-auth-token \
+    --region "$AWS_REGION" \
+    --hostname "$DSQL_ENDPOINT" \
+    --expires-in 3600 \
+    --profile "$AWS_PROFILE")
+
+# Copy token to clipboard (macOS)
+if command -v pbcopy &> /dev/null; then
+    echo "${TOKEN}" | pbcopy
+    echo "📋 Token copied to clipboard!"
+fi
+
+echo ""
+echo "✅ DBeaver Connection Settings:"
+echo "  Host:     ${DSQL_ENDPOINT}"
+echo "  Port:     5432"
+echo "  Database: postgres"
+echo "  Username: admin"
+echo "  Password: <use token below>"
+echo ""
+echo "🔑 Auth Token (expires in 1 hour):"
+echo "${TOKEN}"
+echo ""
+echo "⚠️  Run './scripts/dsql-token.sh ${ENV}' again when token expires"

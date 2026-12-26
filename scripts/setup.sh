@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
+    echo "Usage: ./scripts/setup.sh"
+    echo "Python 3.13 の venv (.venv) を作り直して開発依存を入れる"
+    exit 0
+fi
+
+echo "📦 Setting up development environment..."
+
+# 作り直す .venv の python を拾わないように PATH から外す
+PATH="${PATH//"$PWD/.venv/bin:"/}"
+
+# Python 3.13 以上を探す（PYTHON で指定も可能）
+PYTHON=${PYTHON:-$(command -v python3.13 || command -v python3 || true)}
+if [ -z "$PYTHON" ] || ! "$PYTHON" -c 'import sys; sys.exit(sys.version_info < (3, 13))'; then
+    echo "❌ Python 3.13+ required (python3.13 or python3 on PATH)"
+    exit 1
+fi
+
+# venvディレクトリが既にあれば削除
+if [ -d ".venv" ]; then
+    echo "Removing existing .venv..."
+    rm -rf .venv
+fi
+
+# 仮想環境を作成
+echo "Creating virtual environment..."
+"$PYTHON" -m venv .venv
+
+# 仮想環境をアクティベート
+source .venv/bin/activate
+
+# pipをアップグレード
+echo "Upgrading pip..."
+pip install --upgrade pip
+
+# 開発依存関係をインストール
+echo "Installing development dependencies..."
+pip install -e ".[dev,test]"
+
+echo "✅ Development environment setup complete!"
+echo ""
+echo "To activate the virtual environment, run:"
+echo "  source .venv/bin/activate"

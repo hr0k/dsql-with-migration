@@ -153,6 +153,10 @@ mise local-db-down
 
 ## 開発コマンド
 
+各タスクは `mise <task>` でも `./scripts/<task>.sh` でも実行できる（引数は同じ）。  
+mise を使わない場合は Python 3.13 などの必要なツールを自分で用意する。  
+`sync` は `./scripts/sync.sh <env> --watch` が `mise sync <env>` に相当する。
+
 ```bash
 # テスト（カバレッジ付き）
 mise test
