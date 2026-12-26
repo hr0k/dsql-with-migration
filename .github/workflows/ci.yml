@@ -36,6 +36,9 @@ jobs:
       - name: Ruff (format)
         run: uv run --no-sync ruff format --check .
 
+      - name: dsql-lint (migrations)
+        run: uvx dsql-lint src/functions/infra/db_migration/migrations/*.sql
+
       - name: Pytest
         run: uv run --no-sync pytest --cov=src --cov-report=term
 
