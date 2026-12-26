@@ -10,7 +10,7 @@ from settings import const, env
 logger = Logger(level=env.LOG_LEVEL)
 
 
-def record_migration_result(
+def record_migration_result(  # noqa: PLR0917  # DB記録用に引数が多い
     conn,
     cursor,
     migration,

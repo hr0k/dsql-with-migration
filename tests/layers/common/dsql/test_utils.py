@@ -1,5 +1,4 @@
 import time
-from datetime import UTC, datetime
 
 
 class TestMaskSensitiveInfo:
