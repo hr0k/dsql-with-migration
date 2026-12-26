@@ -199,23 +199,11 @@ if [ -z "$AWS_PROFILE" ]; then
     exit 1
 fi
 
-echo "🔍 Retrieving DB Migration Function from stack: ${STACK_NAME}"
+# Lambda function name is fixed in template.yaml
+FUNCTION_NAME="${STACK_NAME}-DBMigrationFunction"
+
+echo "🔍 DB Migration Function: ${FUNCTION_NAME}"
 echo "   Using AWS profile: ${AWS_PROFILE}"
-echo ""
-
-# Get Lambda function name from CloudFormation outputs
-FUNCTION_ARN=$(aws cloudformation describe-stacks \
-    --stack-name "$STACK_NAME" \
-    --profile "$AWS_PROFILE" \
-    --query "Stacks[0].Outputs[?OutputKey=='DBMigrationFunction'].OutputValue" \
-    --output text 2>/dev/null)
-
-if [ -z "$FUNCTION_ARN" ] || [ "$FUNCTION_ARN" == "None" ]; then
-    echo "❌ DBMigrationFunction not found. Deploy stack first: mise run deploy ${ENV}"
-    exit 1
-fi
-
-echo "✅ Found DBMigrationFunction: ${FUNCTION_ARN}"
 echo ""
 
 # Invoke Lambda function
@@ -223,11 +211,11 @@ echo "🔧 Running database migration..."
 echo ""
 
 aws lambda invoke \
-    --function-name "$FUNCTION_ARN" \
+    --function-name "$FUNCTION_NAME" \
     --profile "$AWS_PROFILE" \
     --payload '{}' \
     --cli-binary-format raw-in-base64-out \
-    /dev/stdout 2>/dev/null | jq .
+    /dev/stdout | jq .
 
 echo ""
 echo "✅ Migration completed!"
