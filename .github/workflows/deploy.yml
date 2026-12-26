@@ -1,0 +1,70 @@
+name: Deploy
+
+# 手動実行で環境を選んでデプロイする。
+# デプロイ時に CFn カスタムリソース経由で DB マイグレーションも実行される。
+#
+# 事前準備（環境ごとに GitHub Environments を作る: dev / stg / prd）
+#   vars.AWS_ROLE_ARN : OIDC で引き受ける IAM ロールの ARN
+#   vars.AWS_REGION   : デプロイ先リージョン（例: ap-northeast-1）
+#   prd は Required reviewers を設定して承認制にする
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: デプロイ先の環境
+        type: choice
+        options: [dev, stg, prd]
+        default: dev
+
+permissions:
+  contents: read
+  id-token: write # OIDC
+
+concurrency:
+  group: deploy-${{ inputs.environment }}
+  cancel-in-progress: false # デプロイ途中で止めない
+
+jobs:
+  deploy:
+    name: Deploy (${{ inputs.environment }})
+    runs-on: ubuntu-24.04-arm # Lambda が arm64 のため、同じアーキテクチャでビルドする
+    timeout-minutes: 45
+    environment: ${{ inputs.environment }}
+    env:
+      SAM_CLI_TELEMETRY: "0"
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - uses: aws-actions/setup-sam@v3
+        with:
+          use-installer: true
+
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: gha-deploy-${{ inputs.environment }}-${{ github.run_id }}
+
+      # samconfig/<env>.toml は手元向けに profile を指定しているため、
+      # 同じ名前のプロファイルに OIDC で得た一時認証情報を入れる（ランナーは使い捨て）
+      - name: Map OIDC credentials to the samconfig profile
+        env:
+          ENV_NAME: ${{ inputs.environment }}
+        run: |
+          profile=$(grep -E '^profile' "samconfig/${ENV_NAME}.toml" | sed 's/#.*//' | sed 's/.*= *"\([^"]*\)".*/\1/')
+          if [ -z "$profile" ]; then
+            echo "::error::samconfig/${ENV_NAME}.toml に profile がありません"
+            exit 1
+          fi
+          aws configure set aws_access_key_id "$AWS_ACCESS_KEY_ID" --profile "$profile"
+          aws configure set aws_secret_access_key "$AWS_SECRET_ACCESS_KEY" --profile "$profile"
+          aws configure set aws_session_token "$AWS_SESSION_TOKEN" --profile "$profile"
+          aws configure set region "$AWS_REGION" --profile "$profile"
+
+      - name: Deploy
+        run: ./scripts/deploy.sh "${{ inputs.environment }}"

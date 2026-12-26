@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Lint & Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10
+        with:
+          python-version: "3.13"
+          enable-cache: true
+
+      - name: Install dependencies
+        run: |
+          uv venv --clear
+          uv pip install -e ".[dev,test]"
+
+      - name: Ruff (lint)
+        run: uv run --no-sync ruff check --output-format=github .
+
+      - name: Ruff (format)
+        run: uv run --no-sync ruff format --check .
+
+      - name: Pytest
+        run: uv run --no-sync pytest --cov=src --cov-report=term
+
+  sam:
+    name: SAM validate & build
+    runs-on: ubuntu-24.04-arm # Lambda が arm64 のため、同じアーキテクチャでビルドする
+    timeout-minutes: 15
+    env:
+      SAM_CLI_TELEMETRY: "0"
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - uses: aws-actions/setup-sam@v3
+        with:
+          use-installer: true
+
+      - name: sam validate
+        run: sam validate --lint --region ap-northeast-1
+
+      - name: sam build
+        run: sam build
