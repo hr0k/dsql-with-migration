@@ -109,6 +109,29 @@ DependsOn でアプリケーションより前に実行されるようになっ�
 
 <img src="./docs/pic/cfn_deploy_order.png" alt="デプロイタイムライン" width="600">
 
+#### 段階的デプロイと自動の切り戻し
+
+Web API の Lambda（`WebApiFunction`）は、デプロイのたびに新しい版を発行して `live` エイリアスに付ける（SAM の `AutoPublishAlias`）。API Gateway は `live` を呼ぶ。  
+`live` の向き先は CodeDeploy が切り替える（`DeploymentPreference`）。切り替え方は `samconfig/envmap.yaml` の `DeploymentType` で環境ごとに決める。
+
+| 環境 | DeploymentType | 動き |
+| --- | --- | --- |
+| 個人環境・dev・stg | `AllAtOnce` | すぐに全部切り替える |
+| prd | `Canary10Percent5Minutes` | 10% を 5 分流し、問題がなければ残りを切り替える |
+
+切り替え中は CodeDeploy が次のアラームを見張り、どれかが鳴ると `live` を前の版に戻してデプロイを失敗にする。購読などの設定は要らない（CodeDeploy が自分でアラームの状態を見に行く）。
+
+- `<スタック名>-WebApiFunction-live-errors`: `live` 経由で動いた新しい版の Lambda の `Errors` が 1 分間に 1 件以上
+- `<スタック名>-api-v1-5xx`: API Gateway（`v1` ステージ）の `5XXError` が 1 分間に 1 件以上
+
+注意点
+
+- アラームで戻るのは切り替え中だけ。切り替えが終わった後に問題が見つかったときは、前のリリースのタグをデプロイし直して戻す。
+- 戻るのはアプリ（Lambda の版）だけで、DB マイグレーションは戻らない。新旧の版が同時に動いても壊れないよう、1 回のリリースのマイグレーションは追加だけにする（列やテーブルの削除・名前の変更は、使わなくなった次のリリース以降で行う）。
+- 人への通知が欲しいときは、パラメータ `AlarmTopicArn` に SNS トピックの ARN を渡す（既定は空で、通知しない）。切り戻し自体は通知の有無に関係なく動く。
+- デプロイに使う IAM ロールには CodeDeploy（アプリケーション・デプロイグループ・デプロイ）と、SAM が作る CodeDeploy 用 IAM ロールを作る権限が要る。
+- `mise sync` の `--watch` によるコードだけの更新は CodeDeploy を通らない。個人環境で使う前提。
+
 #### DBeaver のインストール（オプション）
 
 DB クライアントツールで 作成済みの Aurora DSQL の中を確認できる。

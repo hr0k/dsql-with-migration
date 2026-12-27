@@ -14,6 +14,14 @@ Parameters:
     Default: "auto"
     Description: Auto-generated timestamp to trigger migration on every deployment
 
+  AlarmTopicArn:
+    Type: String
+    Default: ""
+    Description: 切り戻し用アラームの通知先 SNS トピックの ARN（任意。空なら通知しない。切り戻し自体は通知なしで動く）
+
+Conditions:
+  HasAlarmTopic: !Not [!Equals [!Ref AlarmTopicArn, ""]]
+
 Mappings:
   EnvMap:
     Fn::Transform:
@@ -189,6 +197,14 @@ Resources:
       CodeUri: src/functions/api/web-api/
       Handler: app.lambda_handler
       Description: Web API handler with Lambda Powertools
+      # 新しい版を発行して live エイリアスに付け、API Gateway は live を呼ぶ
+      AutoPublishAlias: live
+      # CodeDeploy が live の向き先を切り替える。切り替え中に Alarms が鳴ったら前の版へ自動で戻す
+      DeploymentPreference:
+        Type: !FindInMap [EnvMap, !Ref Environment, DeploymentType]
+        Alarms:
+          - !Ref WebApiAliasErrorsAlarm
+          - !Ref RestApiV1Stage5XXAlarm
       Policies:
         - Statement:
           - Effect: Allow
@@ -208,6 +224,53 @@ Resources:
             RestApiId: !Ref RestApiV1
             Path: /{environment}/{proxy+}
             Method: ANY
+
+  ######### AWS::CloudWatch::Alarm ########
+  # 段階的デプロイ（DeploymentPreference）が切り替え中に見張るアラーム。
+  # 切り替えが終わった後に鳴っても自動では戻らない（通知のみ）。
+  WebApiAliasErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${AWS::StackName}-WebApiFunction-live-errors"
+      AlarmDescription: live エイリアス経由で動いた新しい版の Lambda でエラーが出た
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref WebApiFunction
+        - Name: Resource
+          Value: !Sub "${WebApiFunction}:live"
+        - Name: ExecutedVersion
+          Value: !GetAtt WebApiFunction.Version.Version
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: !If [HasAlarmTopic, [!Ref AlarmTopicArn], !Ref AWS::NoValue]
+      OKActions: !If [HasAlarmTopic, [!Ref AlarmTopicArn], !Ref AWS::NoValue]
+
+  RestApiV1Stage5XXAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${AWS::StackName}-api-v1-5xx"
+      AlarmDescription: API Gateway（v1 ステージ）が 5xx を返した
+      Namespace: AWS/ApiGateway
+      MetricName: 5XXError
+      Dimensions:
+        - Name: ApiName
+          Value: !Sub "${AWS::StackName}-api"
+        - Name: Stage
+          Value: v1
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: !If [HasAlarmTopic, [!Ref AlarmTopicArn], !Ref AWS::NoValue]
+      OKActions: !If [HasAlarmTopic, [!Ref AlarmTopicArn], !Ref AWS::NoValue]
 
   ######### AWS::IAM::Role ########
   DSQLBackupRole:
