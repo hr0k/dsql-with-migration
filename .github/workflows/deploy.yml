@@ -1,8 +1,9 @@
 name: Deploy
 
-# main へのマージで dev に自動デプロイする。stg / prd は手動実行で環境を選ぶ。
+# dev へは main へのマージ時に CI から呼ばれる（同じコミットの lint・テストが通ったときだけ）。
+# stg / prd は手動実行で環境を選ぶ。
 # デプロイ時に CFn カスタムリソース経由で DB マイグレーションも実行される（#5 で Actions での実行に移す予定）。
-# 環境に vars.AWS_ROLE_ARN が未設定の間は、失敗させずにスキップする。
+# vars.AWS_ROLE_ARN が未設定のとき: CI からの自動実行はスキップ、手動実行はエラーにする。
 #
 # 事前準備（環境ごとに GitHub Environments を作る: dev / stg / prd）
 #   vars.AWS_ROLE_ARN : OIDC で引き受ける IAM ロールの ARN
@@ -12,8 +13,11 @@ name: Deploy
 #   prd は Required reviewers を設定して承認制にする
 
 on:
-  push:
-    branches: [main]
+  workflow_call:
+    inputs:
+      environment:
+        type: string
+        default: dev
   workflow_dispatch:
     inputs:
       environment:
@@ -26,13 +30,12 @@ permissions:
   contents: read
   id-token: write # OIDC
 
-concurrency:
-  group: deploy-${{ inputs.environment || 'dev' }}
-  cancel-in-progress: false # デプロイ途中で止めない
-
 jobs:
   deploy:
     name: Deploy (${{ inputs.environment || 'dev' }})
+    concurrency:
+      group: deploy-${{ inputs.environment || 'dev' }}
+      cancel-in-progress: false # デプロイ途中で止めない
     runs-on: ubuntu-24.04-arm # Lambda が arm64 のため、同じアーキテクチャでビルドする
     timeout-minutes: 45
     environment: ${{ inputs.environment || 'dev' }}
@@ -40,13 +43,19 @@ jobs:
       SAM_CLI_TELEMETRY: "0"
       DEPLOY_ENV: ${{ inputs.environment || 'dev' }}
     steps:
-      # AWS 側の準備（OIDC ロール）が済むまでは、main へのマージで失敗させない
+      # AWS 側の準備（OIDC ロール）が済むまでは、main へのマージ（CI からの自動実行）で失敗させない。
+      # 手動実行で未設定なら、何もデプロイしていないのに成功と表示されないようエラーにする
       - name: Check configuration
         id: cfg
         env:
           ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
           if [ -z "$ROLE_ARN" ]; then
+            if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+              echo "::error::環境 ${DEPLOY_ENV} に AWS_ROLE_ARN が未設定です"
+              exit 1
+            fi
             echo "::notice::環境 ${DEPLOY_ENV} に AWS_ROLE_ARN が未設定のため、デプロイをスキップします"
             echo "enabled=false" >> "$GITHUB_OUTPUT"
           else

@@ -83,7 +83,7 @@ mise deploy <your-env-name>
 
 #### GitHub Actions からデプロイする
 
-main へマージすると **Deploy** が動き、dev に自動でデプロイされる（DB マイグレーションも流れる）。  
+main へマージすると CI が走り、同じコミットの lint・テストが通ったときだけ dev に自動でデプロイされる（DB マイグレーションも流れる）。  
 stg / prd は Actions タブの **Deploy** を手動実行し、環境を選ぶ。  
 AWS へは OIDC で IAM ロールを引き受けて接続する。事前に次を用意する。
 

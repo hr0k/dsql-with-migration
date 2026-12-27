@@ -10,7 +10,8 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # PR は新しい push で古い実行を止める。main は dev へのデプロイを含むので止めない
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
@@ -37,7 +38,8 @@ jobs:
         run: uv run --no-sync ruff format --check .
 
       - name: dsql-lint (migrations)
-        run: uvx dsql-lint src/functions/infra/db_migration/migrations/*.sql
+        # 版を固定する（新しい検査ルールで、適用済みで直せない SQL が急に落ちないように）。上げるときは明示的に
+        run: uvx dsql-lint@0.2.22 src/functions/infra/db_migration/migrations/*.sql
 
       - name: Pytest
         run: uv run --no-sync pytest --cov=src --cov-report=term
@@ -64,3 +66,15 @@ jobs:
 
       - name: sam build
         run: sam build
+
+  # main へのマージ時だけ、同じコミットの CI が通ったら dev にデプロイする
+  deploy-dev:
+    name: Deploy dev
+    needs: [test, sam]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      id-token: write # OIDC
+    uses: ./.github/workflows/deploy.yml
+    with:
+      environment: dev
