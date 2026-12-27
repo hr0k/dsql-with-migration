@@ -1,0 +1,123 @@
+# 現在の構成: GitHub Actions でテストとデプロイ。マイグレーションは CloudFormation のカスタムリソース（Lambda）が実行する。
+# 描画: ./scripts/render-diagrams.sh（__FONT__ は描画時に日本語フォントのパスへ置き換える）
+Diagram:
+  DefinitionFiles:
+    - Type: URL
+      Url: "https://raw.githubusercontent.com/awslabs/diagram-as-code/main/definitions/definition-for-aws-icons-light.yaml"
+
+  Resources:
+    Canvas:
+      Type: AWS::Diagram::Canvas
+      Direction: horizontal
+      Font: "__FONT__"
+      Children:
+        - GitHub
+        - AWSCloud
+        - Users
+
+    # ---------- GitHub ----------
+    GitHub:
+      Type: AWS::Diagram::Resource
+      Preset: "Generic group"
+      Title: "GitHub Actions"
+      Direction: vertical
+      Children:
+        - CI
+        - Deploy
+    CI:
+      Type: AWS::Diagram::Resource
+      Preset: "Source code"
+      Title: "CI（PR ごと）"
+    Deploy:
+      Type: AWS::Diagram::Resource
+      Preset: "AWS CloudFormation"
+      Title: "Deploy（main で dev）"
+
+    # ---------- AWS ----------
+    AWSCloud:
+      Type: AWS::Diagram::Cloud
+      Direction: vertical
+      Align: center
+      Children:
+        - Stack
+
+    Stack:
+      Type: AWS::Diagram::Resource
+      Preset: "Generic group"
+      Title: "スタック（1 つ）"
+      Direction: vertical
+      Children:
+        - DataRow
+        - AppRow
+    DataRow:
+      Type: AWS::Diagram::HorizontalStack
+      Children:
+        - Migration
+        - DSQL
+        - KMS
+        - Backup
+    Migration:
+      Type: AWS::Diagram::Resource
+      Preset: "AWS Lambda"
+      Title: "マイグレーション（カスタムリソース）"
+    DSQL:
+      Type: AWS::Diagram::Resource
+      Preset: "Amazon Aurora"
+      Title: "Aurora DSQL"
+    KMS:
+      Type: AWS::Diagram::Resource
+      Preset: "AWS Key Management Service (AWS KMS)"
+      Title: "KMS（暗号化）"
+    Backup:
+      Type: AWS::Diagram::Resource
+      Preset: "AWS Backup"
+      Title: "AWS Backup（日次）"
+    AppRow:
+      Type: AWS::Diagram::HorizontalStack
+      Children:
+        - WebApi
+        - APIGW
+    WebApi:
+      Type: AWS::Diagram::Resource
+      Preset: "AWS Lambda"
+      Title: "Web API"
+    APIGW:
+      Type: AWS::Diagram::Resource
+      Preset: "Amazon API Gateway"
+      Title: "API Gateway"
+
+    Users:
+      Type: AWS::Diagram::Resource
+      Preset: "Users"
+      Title: "利用者"
+
+  Links:
+    - Source: Deploy
+      SourcePosition: E
+      Target: Stack
+      TargetPosition: W
+      TargetArrowHead: {Type: Open}
+      Labels:
+        SourceLeft: {Title: "sam deploy", Font: "__FONT__"}
+    - Source: Migration
+      SourcePosition: E
+      Target: DSQL
+      TargetPosition: W
+      TargetArrowHead: {Type: Open}
+      Labels:
+        SourceLeft: {Title: "DDL（アプリより先）", Font: "__FONT__"}
+    - Source: Users
+      Target: APIGW
+      TargetArrowHead: {Type: Open}
+    - Source: APIGW
+      SourcePosition: W
+      Target: WebApi
+      TargetPosition: E
+      TargetArrowHead: {Type: Open}
+    - Source: WebApi
+      SourcePosition: N
+      Target: DSQL
+      TargetPosition: S
+      TargetArrowHead: {Type: Open}
+      Labels:
+        SourceRight: {Title: "IAM 認証", Font: "__FONT__"}

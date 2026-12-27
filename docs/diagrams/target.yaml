@@ -1,0 +1,148 @@
+# 目標の構成（#5）: マイグレーションは GitHub Actions から CLI で流す。スタックは DB とアプリに分ける。
+# 描画: ./scripts/render-diagrams.sh（__FONT__ は描画時に日本語フォントのパスへ置き換える）
+Diagram:
+  DefinitionFiles:
+    - Type: URL
+      Url: "https://raw.githubusercontent.com/awslabs/diagram-as-code/main/definitions/definition-for-aws-icons-light.yaml"
+
+  Resources:
+    Canvas:
+      Type: AWS::Diagram::Canvas
+      Direction: horizontal
+      Font: "__FONT__"
+      Children:
+        - GitHub
+        - AWSCloud
+        - Users
+
+    # ---------- GitHub ----------
+    GitHub:
+      Type: AWS::Diagram::Resource
+      Preset: "Generic group"
+      Title: "GitHub Actions（main へのマージごと）"
+      Direction: vertical
+      Children:
+        - Step1
+        - Step2
+        - Step3
+        - Step4
+    Step1:
+      Type: AWS::Diagram::Resource
+      Preset: "AWS CloudFormation"
+      Title: "① DB スタックをデプロイ"
+    Step2:
+      Type: AWS::Diagram::Resource
+      Preset: "Source code"
+      Title: "② マイグレーション（CLI）"
+    Step3:
+      Type: AWS::Diagram::Resource
+      Preset: "Source code"
+      Title: "③ 未適用チェック"
+    Step4:
+      Type: AWS::Diagram::Resource
+      Preset: "AWS CloudFormation"
+      Title: "④ アプリスタックをデプロイ"
+
+    # ---------- AWS ----------
+    AWSCloud:
+      Type: AWS::Diagram::Cloud
+      Direction: vertical
+      Align: center
+      Children:
+        - DBStack
+        - AppStack
+
+    DBStack:
+      Type: AWS::Diagram::Resource
+      Preset: "Generic group"
+      Title: "DB スタック"
+      Direction: horizontal
+      Children:
+        - DSQL
+        - KMS
+        - Backup
+    DSQL:
+      Type: AWS::Diagram::Resource
+      Preset: "Amazon Aurora"
+      Title: "Aurora DSQL"
+    KMS:
+      Type: AWS::Diagram::Resource
+      Preset: "AWS Key Management Service (AWS KMS)"
+      Title: "KMS（暗号化）"
+    Backup:
+      Type: AWS::Diagram::Resource
+      Preset: "AWS Backup"
+      Title: "AWS Backup（日次）"
+
+    AppStack:
+      Type: AWS::Diagram::Resource
+      Preset: "Generic group"
+      Title: "アプリスタック"
+      Direction: horizontal
+      Children:
+        - Compute
+        - APIGW
+    Compute:
+      Type: AWS::Diagram::Resource
+      Preset: "Generic group"
+      Title: "アプリ（公式コネクタで接続）"
+      Direction: horizontal
+      Children:
+        - AppLambda
+        - AppFargate
+    AppLambda:
+      Type: AWS::Diagram::Resource
+      Preset: "AWS Lambda"
+      Title: "Lambda"
+    AppFargate:
+      Type: AWS::Diagram::Resource
+      Preset: "AWS Fargate"
+      Title: "Fargate"
+    APIGW:
+      Type: AWS::Diagram::Resource
+      Preset: "Amazon API Gateway"
+      Title: "API Gateway"
+
+    Users:
+      Type: AWS::Diagram::Resource
+      Preset: "Users"
+      Title: "利用者"
+
+  Links:
+    - Source: Step1
+      SourcePosition: E
+      Target: DBStack
+      TargetPosition: W
+      TargetArrowHead: {Type: Open}
+      Labels:
+        SourceLeft: {Title: "デプロイ用ロール", Font: "__FONT__"}
+    - Source: Step2
+      SourcePosition: E
+      Target: DSQL
+      TargetPosition: SW
+      TargetArrowHead: {Type: Open}
+      LineStyle: dashed
+      Labels:
+        SourceLeft: {Title: "マイグレーション用ロール（IAM 認証）", Font: "__FONT__"}
+    - Source: Step4
+      SourcePosition: E
+      Target: AppStack
+      TargetPosition: W
+      TargetArrowHead: {Type: Open}
+      Labels:
+        SourceLeft: {Title: "デプロイ用ロール", Font: "__FONT__"}
+    - Source: Users
+      Target: APIGW
+      TargetArrowHead: {Type: Open}
+    - Source: APIGW
+      SourcePosition: W
+      Target: Compute
+      TargetPosition: E
+      TargetArrowHead: {Type: Open}
+    - Source: Compute
+      SourcePosition: N
+      Target: DSQL
+      TargetPosition: S
+      TargetArrowHead: {Type: Open}
+      Labels:
+        SourceRight: {Title: "IAM 認証", Font: "__FONT__"}
