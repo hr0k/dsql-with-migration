@@ -130,6 +130,8 @@ jobs:
       - name: マイグレーション（psycopg 既定 = extended query protocol）
         id: migrate_default
         continue-on-error: true
+        # 既定のシェル（bash -e）は pipefail がなく、tee の成功で失敗が隠れるため明示する
+        shell: bash
         env:
           DSQL_CLUSTER_ENDPOINT: ${{ steps.cluster.outputs.endpoint_default }}
           PGPORT: ${{ steps.cluster.outputs.port_default }}
@@ -142,6 +144,8 @@ jobs:
       - name: マイグレーション（ClientCursor = simple query protocol の回避策）
         id: migrate_client_cursor
         continue-on-error: true
+        # 既定のシェル（bash -e）は pipefail がなく、tee の成功で失敗が隠れるため明示する
+        shell: bash
         env:
           DSQL_CLUSTER_ENDPOINT: ${{ steps.cluster.outputs.endpoint_client_cursor }}
           PGPORT: ${{ steps.cluster.outputs.port_client_cursor }}
