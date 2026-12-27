@@ -6,6 +6,7 @@ authors = [{name = "hr0k"}]
 
 dependencies = [
     "psycopg[binary]==3.2.12",
+    "aurora-dsql-python-connector[psycopg]==0.2.7",
     "boto3==1.40.69",
     "pydantic==2.12.2",
     "pydantic-settings==2.11.0",
@@ -214,6 +215,7 @@ strict_equality = true
 module = [
     "boto3.*",
     "psycopg.*",
+    "aurora_dsql_psycopg.*",
     "aws_lambda_powertools.*",
     "moto.*",
     "crhelper.*",
