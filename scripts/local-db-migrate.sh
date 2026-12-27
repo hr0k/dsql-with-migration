@@ -14,7 +14,7 @@ MIGRATION_FILE=${1:-}
 if [ -z "$MIGRATION_FILE" ]; then
     echo "❌ Migration file required"
     echo "Usage: ./scripts/local-db-migrate.sh <file>"
-    echo "Available: $(ls -1 src/functions/infra/db_migration/migrations/*.sql 2>/dev/null | xargs -n 1 basename | tr '\n' ' ')"
+    echo "Available: $(find src/functions/infra/db_migration/migrations -maxdepth 1 -name '*.sql' -exec basename {} \; 2>/dev/null | sort | tr '\n' ' ')"
     exit 1
 fi
 

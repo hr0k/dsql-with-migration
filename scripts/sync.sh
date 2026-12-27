@@ -16,14 +16,15 @@ fi
 
 readonly ENV=$1
 readonly WATCH_MODE=${2:-}
-readonly DIRNAME=$(basename "$(pwd)")
+DIRNAME=$(basename "$(pwd)")
+readonly DIRNAME
 # STACK_NAME を渡すとそれを使う（Actions とローカルで同じスタックを指すため）
 readonly STACK_NAME="${STACK_NAME:-${ENV}-${DIRNAME}}"
 readonly CONFIG_FILE="samconfig/${ENV}.toml"
 
 if [ ! -f "$CONFIG_FILE" ]; then
     echo -e "${RED}Error: Config file not found: ${CONFIG_FILE}${NC}"
-    ls -1 samconfig/*.toml 2>/dev/null | sed 's/^/  /'
+    find samconfig -maxdepth 1 -name '*.toml' 2>/dev/null | sort | sed 's/^/  /'
     exit 1
 fi
 
@@ -38,10 +39,11 @@ echo -e "${BLUE}   Stack: ${STACK_NAME}${NC}"
 [ "$WATCH_MODE" == "--watch" ] && echo -e "${BLUE}   Mode: Watch${NC}"
 
 # タイムスタンプを生成（毎回変わるのでマイグレーションが必ずトリガーされる）
-readonly DEPLOYMENT_VERSION=$(date +%s)
+DEPLOYMENT_VERSION=$(date +%s)
+readonly DEPLOYMENT_VERSION
 
 sam build
 sam sync --config-file "$CONFIG_FILE" --stack-name "$STACK_NAME" \
-    --parameter-overrides "Environment=$ENV DeploymentVersion=$DEPLOYMENT_VERSION" $WATCH_MODE
+    --parameter-overrides "Environment=$ENV DeploymentVersion=$DEPLOYMENT_VERSION" ${WATCH_MODE:+"$WATCH_MODE"}
 
 echo -e "${GREEN}✅ Synced: ${STACK_NAME}${NC}"

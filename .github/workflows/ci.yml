@@ -47,6 +47,16 @@ jobs:
       - name: Pytest
         run: uv run --no-sync pytest --cov=src --cov-report=term
 
+      - name: Shell tests (dotenv)
+        run: bash scripts/lib/test_dotenv.sh
+
+      - name: shellcheck
+        # 版を固定する（新しい版で検査が増えると、変更のないスクリプトでも CI が落ちるため）。上げるときは明示的に。
+        # -x: `. scripts/lib/dotenv.sh` などで読み込むファイルの中も追う
+        run: |
+          shopt -s globstar
+          uvx --from shellcheck-py==0.12.0.1 shellcheck -x scripts/**/*.sh
+
   sam:
     name: SAM validate & build
     runs-on: ubuntu-24.04-arm # Lambda が arm64 のため、同じアーキテクチャでビルドする

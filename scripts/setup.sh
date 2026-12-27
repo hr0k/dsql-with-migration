@@ -45,6 +45,8 @@ echo "Creating virtual environment..."
 "$PYTHON" -m venv .venv
 
 # 仮想環境をアクティベート
+# 実行時に作る仮想環境なので、shellcheck では中身を追わない
+# shellcheck source=/dev/null
 source .venv/bin/activate
 
 # pipをアップグレード

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# load_dotenv のテスト。手動で実行する: ./scripts/lib/test_dotenv.sh
+# load_dotenv のテスト。CI（Lint & Test）でも実行する。手元では: ./scripts/lib/test_dotenv.sh
 # shellcheck disable=SC2016  # 展開されないことを確かめるため、あえて単一引用符で書く
 set -euo pipefail
 
