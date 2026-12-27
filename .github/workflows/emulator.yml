@@ -27,9 +27,8 @@ jobs:
     continue-on-error: true
     env:
       EMULATOR_PORT: "9297"
-      # DSQL クラスタの PostgreSQL 待ち受けはこの範囲の先頭ポートに割り当てられる
-      EMULATOR_LISTENER_PORT_RANGE: "9298-9298"
-      DSQL_PG_PORT: "9298"
+      # DSQL クラスタの PostgreSQL 待ち受けはこの範囲から割り当てられる（経路ごとに 1 クラスタ）
+      EMULATOR_LISTENER_PORT_RANGE: "9298-9299"
     steps:
       - uses: actions/checkout@v7
 
@@ -89,44 +88,56 @@ jobs:
           # エミュレーターの固定アカウント（0 が 12 桁）であることを確認する
           [[ "$account" =~ ^0{12}$ ]]
 
-      - name: DSQL クラスタを作成して ACTIVE を待つ
+      # 片方の適用結果がもう片方に影響しないよう、経路ごとに空のクラスタを用意する
+      - name: DSQL クラスタを経路ごとに作成して ACTIVE を待つ
         id: cluster
         run: |
           # shellcheck disable=SC1090
           . ~/.aws/emulator/"$EMULATOR_PORT".env
-          id=$(aws dsql create-cluster --no-deletion-protection-enabled --query identifier --output text)
-          echo "identifier: $id"
-          for _ in $(seq 1 60); do
-            status=$(aws dsql get-cluster --identifier "$id" --query status --output text)
-            echo "status: $status"
-            [ "$status" = "ACTIVE" ] && break
-            sleep 2
+          listening() { ss -ltnH | awk '{print $4}' | sed -n 's/^127\.0\.0\.1:\(929[89]\)$/\1/p' | sort; }
+          for path in default client_cursor; do
+            before=$(listening)
+            id=$(aws dsql create-cluster --no-deletion-protection-enabled --query identifier --output text)
+            echo "$path identifier: $id"
+            for _ in $(seq 1 60); do
+              status=$(aws dsql get-cluster --identifier "$id" --query status --output text)
+              echo "status: $status"
+              [ "$status" = "ACTIVE" ] && break
+              sleep 2
+            done
+            [ "$status" = "ACTIVE" ] || { echo "cluster did not become ACTIVE" >&2; exit 1; }
+            aws dsql get-cluster --identifier "$id" --output json
+            endpoint=$(aws dsql get-cluster --identifier "$id" --query endpoint --output text)
+            # endpoint にポートは含まれないため、作成で増えた待ち受けポートをこのクラスタのものとする
+            port=$(comm -13 <(echo "$before") <(listening))
+            [[ "$port" =~ ^929[89]$ ]] || { echo "could not determine the cluster port: $port" >&2; exit 1; }
+            echo "$path port: $port"
+            echo "endpoint_$path=$endpoint" >> "$GITHUB_OUTPUT"
+            echo "port_$path=$port" >> "$GITHUB_OUTPUT"
           done
-          [ "$status" = "ACTIVE" ] || { echo "cluster did not become ACTIVE" >&2; exit 1; }
-          aws dsql get-cluster --identifier "$id" --output json
-          endpoint=$(aws dsql get-cluster --identifier "$id" --query endpoint --output text)
-          echo "endpoint=$endpoint" >> "$GITHUB_OUTPUT"
           ss -ltn
 
       - name: マイグレーション（psycopg 既定 = extended query protocol）
         id: migrate_default
         continue-on-error: true
         env:
-          DSQL_CLUSTER_ENDPOINT: ${{ steps.cluster.outputs.endpoint }}
+          DSQL_CLUSTER_ENDPOINT: ${{ steps.cluster.outputs.endpoint_default }}
+          PGPORT: ${{ steps.cluster.outputs.port_default }}
         run: |
           # shellcheck disable=SC1090
           . ~/.aws/emulator/"$EMULATOR_PORT".env
-          export PGPORT="$DSQL_PG_PORT" PGSSLROOTCERT="$HOME/.aws/emulator/$EMULATOR_PORT/ca.pem" PGCONNECT_TIMEOUT=10
+          export PGSSLROOTCERT="$HOME/.aws/emulator/$EMULATOR_PORT/ca.pem" PGCONNECT_TIMEOUT=10
           .venv/bin/python scripts/emulator/run_migrations.py
 
       - name: マイグレーション（ClientCursor = simple query protocol の回避策）
         id: migrate_client_cursor
         env:
-          DSQL_CLUSTER_ENDPOINT: ${{ steps.cluster.outputs.endpoint }}
+          DSQL_CLUSTER_ENDPOINT: ${{ steps.cluster.outputs.endpoint_client_cursor }}
+          PGPORT: ${{ steps.cluster.outputs.port_client_cursor }}
         run: |
           # shellcheck disable=SC1090
           . ~/.aws/emulator/"$EMULATOR_PORT".env
-          export PGPORT="$DSQL_PG_PORT" PGSSLROOTCERT="$HOME/.aws/emulator/$EMULATOR_PORT/ca.pem" PGCONNECT_TIMEOUT=10
+          export PGSSLROOTCERT="$HOME/.aws/emulator/$EMULATOR_PORT/ca.pem" PGCONNECT_TIMEOUT=10
           .venv/bin/python scripts/emulator/run_migrations.py --client-cursor
 
       - name: 結果
