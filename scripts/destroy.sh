@@ -61,6 +61,9 @@ AWS_PROFILE=$(grep -E "^profile" "$CONFIG_FILE" | sed 's/#.*//' | sed 's/.*= *"\
 
 STACK="${ENV}-$(basename "$(pwd)")"
 
+# 復旧ポイントを消した後で止まらないよう、削除に使う SAM CLI があることを先に確かめる
+command -v sam > /dev/null || fail "SAM CLI（sam）がありません"
+
 aws_() {
     aws "$@" --profile "$AWS_PROFILE"
 }
@@ -113,9 +116,10 @@ if [ -n "$VAULT" ] && [ "$VAULT" != "None" ]; then
 fi
 
 echo "🗑️  スタックを削除します..."
-aws_ cloudformation delete-stack --stack-name "$STACK"
-if ! aws_ cloudformation wait stack-delete-complete --stack-name "$STACK"; then
-    fail "スタックの削除が完了しませんでした。理由は aws cloudformation describe-stack-events --stack-name ${STACK} --profile ${AWS_PROFILE} で確認してください"
+# sam delete はデプロイに使った S3 の成果物も片付ける。S3 の場所はスタックのテンプレートから読ませたいので、
+# --config-file は渡さない（samconfig に共有の s3_prefix があると、そのフォルダごと消えるため）
+if ! sam delete --stack-name "$STACK" --region "$REGION" --profile "$AWS_PROFILE" --no-prompts; then
+    fail "スタックの削除が完了しませんでした。理由は aws cloudformation describe-stack-events --stack-name ${STACK} --region ${REGION} --profile ${AWS_PROFILE} で確認してください"
 fi
 
 # マイグレーションの Lambda は削除中にも呼ばれるので、ロググループが作り直されて残ることがある

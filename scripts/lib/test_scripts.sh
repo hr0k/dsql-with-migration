@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # destroy.sh が共有の環境を消さないことと、dsql-migrate.sh が関数の失敗を見逃さないことのテスト。
-# AWS CLI を偽物に置き換えるので、AWS には触らない。CI（Lint & Test）でも実行する。手元では: ./scripts/lib/test_scripts.sh
+# AWS CLI と SAM CLI を偽物に置き換えるので、AWS には触らない。CI（Lint & Test）でも実行する。手元では: ./scripts/lib/test_scripts.sh
 set -euo pipefail
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
@@ -27,8 +27,13 @@ case "$*" in
     *) ;;
 esac
 FAKE
-chmod +x "$tmp/bin/aws"
-export PATH="$tmp/bin:$PATH" FAKE_LOG="$tmp/aws.log" FAKE_STACK_ENV=alice FAKE_FUNCTION_ERROR=None
+cat > "$tmp/bin/sam" <<'FAKE'
+#!/usr/bin/env bash
+echo "sam $*" >> "$FAKE_LOG"
+exit "$FAKE_SAM_EXIT"
+FAKE
+chmod +x "$tmp/bin/aws" "$tmp/bin/sam"
+export PATH="$tmp/bin:$PATH" FAKE_LOG="$tmp/aws.log" FAKE_STACK_ENV=alice FAKE_FUNCTION_ERROR=None FAKE_SAM_EXIT=0
 
 failed=0
 # 使い方: expect <ok|ng> <説明> <コマンド...>
@@ -44,7 +49,7 @@ expect() {
 }
 # 削除の呼び出しがないこと
 no_delete() {
-    if grep -q 'delete-' "$FAKE_LOG"; then
+    if grep -q 'delete' "$FAKE_LOG"; then
         echo "❌ $1: 削除が呼ばれた"
         failed=1
     fi
@@ -62,10 +67,13 @@ no_delete "destroy 確認なし"
 expect ng "destroy Environment 不一致" "$destroy" bob --yes
 no_delete "destroy Environment 不一致"
 expect ok "destroy 個人環境" "$destroy" alice --yes
-if ! grep -qx 'cloudformation delete-stack --stack-name alice-app --profile dummy' "$FAKE_LOG"; then
-    echo "❌ destroy 個人環境: delete-stack の呼び出しが違う"
+if ! grep -qx 'sam delete --stack-name alice-app --region region-x --profile dummy --no-prompts' "$FAKE_LOG"; then
+    echo "❌ destroy 個人環境: sam delete の呼び出しが違う"
     failed=1
 fi
+export FAKE_SAM_EXIT=1
+expect ng "destroy スタックの削除の失敗" "$destroy" alice --yes
+export FAKE_SAM_EXIT=0
 
 expect ok "dsql-migrate 成功" "$tmp/app/scripts/dsql-migrate.sh" alice
 export FAKE_FUNCTION_ERROR=Unhandled

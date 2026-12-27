@@ -40,7 +40,8 @@ if [ "${GITHUB_ACTIONS:-}" = "true" ]; then
 fi
 
 sam build
-sam deploy --config-file "$CONFIG_FILE" --stack-name "$STACK_NAME" \
+# S3 の成果物はスタックごとに分ける（分けないと、削除のときに同じ中身の別のスタックの成果物まで消える）
+sam deploy --config-file "$CONFIG_FILE" --stack-name "$STACK_NAME" --s3-prefix "$STACK_NAME" \
     --parameter-overrides "Environment=$ENV DeploymentVersion=$DEPLOYMENT_VERSION" \
     ${CONFIRM_ARGS[@]+"${CONFIRM_ARGS[@]}"}  # 空配列でも bash 3.2 の set -u で落ちない書き方
 
