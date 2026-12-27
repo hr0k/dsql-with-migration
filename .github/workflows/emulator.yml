@@ -1,6 +1,9 @@
 # AWS Emulator 上で DSQL クラスタを作り、マイグレーションを流す試験ジョブ。
-# エミュレーターの DSQL は extended query protocol を受け付けない（aws/aws-emulator#698）ため、
-# 当面は continue-on-error で置き、結果（どこで失敗するか）を見るために使う。
+# エミュレーター側の制約で、マイグレーションは今のところ途中で止まる（既知の失敗、#47）:
+#   - message type 'P' is not supported（extended query protocol を受け付けない。aws/aws-emulator#698）
+#   - near "IF": syntax error（CREATE INDEX ASYNC IF NOT EXISTS を解釈できない）
+# 既知の失敗だけで止まったときはジョブを成功にし、それ以外（インストール・版の不一致・接続など）は失敗にする。
+# マージに必須のチェックではないので PR は止めない。既知の失敗が出なくなったら判定を外し、必須にする（ADR-0009）
 name: emulator
 
 on:
@@ -24,7 +27,6 @@ jobs:
     name: DSQL マイグレーション（AWS Emulator・試験）
     runs-on: ubuntu-26.04
     timeout-minutes: 20
-    continue-on-error: true
     env:
       # 版を固定する。配布は LTS/latest しかないため、入れた版がこの版と違えば止める（上げるときはここを変える）
       AWS_EMULATOR_VERSION: "1.0.1407"
@@ -135,10 +137,11 @@ jobs:
           # shellcheck disable=SC1090
           . ~/.aws/emulator/"$EMULATOR_PORT".env
           export PGSSLROOTCERT="$HOME/.aws/emulator/$EMULATOR_PORT/ca.pem" PGCONNECT_TIMEOUT=10
-          .venv/bin/python scripts/emulator/run_migrations.py
+          .venv/bin/python scripts/emulator/run_migrations.py 2>&1 | tee "$RUNNER_TEMP/migrate_default.log"
 
       - name: マイグレーション（ClientCursor = simple query protocol の回避策）
         id: migrate_client_cursor
+        continue-on-error: true
         env:
           DSQL_CLUSTER_ENDPOINT: ${{ steps.cluster.outputs.endpoint_client_cursor }}
           PGPORT: ${{ steps.cluster.outputs.port_client_cursor }}
@@ -146,19 +149,49 @@ jobs:
           # shellcheck disable=SC1090
           . ~/.aws/emulator/"$EMULATOR_PORT".env
           export PGSSLROOTCERT="$HOME/.aws/emulator/$EMULATOR_PORT/ca.pem" PGCONNECT_TIMEOUT=10
-          .venv/bin/python scripts/emulator/run_migrations.py --client-cursor
+          .venv/bin/python scripts/emulator/run_migrations.py --client-cursor 2>&1 | tee "$RUNNER_TEMP/migrate_client_cursor.log"
 
-      - name: 結果
-        if: always()
+      # 既知の失敗だけで止まったか判定する。想定外の失敗だけをジョブの失敗にする
+      - name: 判定（既知の失敗だけか）
+        if: always() && steps.cluster.outcome == 'success'
+        env:
+          DEFAULT_OUTCOME: ${{ steps.migrate_default.outcome }}
+          CLIENT_CURSOR_OUTCOME: ${{ steps.migrate_client_cursor.outcome }}
         run: |
+          known=(
+            "message type 'P' is not supported"
+            'near "IF": syntax error'
+          )
+          unexpected=0
           {
             echo "## AWS Emulator DSQL マイグレーション（試験）"
-            echo "- psycopg 既定: ${{ steps.migrate_default.outcome }}"
-            echo "- ClientCursor 回避策: ${{ steps.migrate_client_cursor.outcome }}"
+            for path in default client_cursor; do
+              if [ "$path" = default ]; then outcome=$DEFAULT_OUTCOME; label="psycopg 既定"; else outcome=$CLIENT_CURSOR_OUTCOME; label="ClientCursor 回避策"; fi
+              log="$RUNNER_TEMP/migrate_${path}.log"
+              if [ "$outcome" = success ]; then
+                echo "- ${label}: 成功（エミュレーター側が直った可能性あり。判定を外して必須にする時期 #47）"
+                continue
+              fi
+              reason=""
+              for k in "${known[@]}"; do
+                if [ -f "$log" ] && grep -qF -- "$k" "$log"; then reason=$k; break; fi
+              done
+              if [ -n "$reason" ]; then
+                echo "- ${label}: 既知の失敗で停止（\`${reason}\`）"
+              else
+                echo "- ${label}: **想定外の失敗**（ログを確認）"
+                unexpected=1
+              fi
+            done
           } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$unexpected" -ne 0 ]; then
+            echo "::error::既知の原因以外でマイグレーションが失敗しました（ジョブの要約とログを確認）"
+            exit 1
+          fi
+          echo "既知の失敗だけでした"
 
       - name: エミュレーターのログを保存
-        if: failure() || steps.migrate_default.outcome == 'failure'
+        if: failure() || steps.migrate_default.outcome == 'failure' || steps.migrate_client_cursor.outcome == 'failure'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: aws-emulator-log
