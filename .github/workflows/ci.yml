@@ -3,15 +3,15 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [develop, main]
 
 permissions:
   contents: read
 
 concurrency:
   # PR は同じブランチの新しい push で古い実行を止める。
-  # main は実行ごとに別グループにし、テストがデプロイの後ろで待ったり、待機中に取り消されたりしないようにする。
-  # dev へのデプロイの順番は deploy.yml 側のロックと「main の最新か」の確認で守る
+  # develop / main への push は実行ごとに別グループにし、テストがデプロイの後ろで待ったり、
+  # 待機中に取り消されたりしないようにする。デプロイの順番は deploy.yml 側のロックと「ブランチの最新か」の確認で守る
   group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
@@ -71,15 +71,61 @@ jobs:
       - name: sam build
         run: sam build
 
-  # main へのマージ時だけ、同じコミットの CI が通ったら dev にデプロイする
+  # ブランチと環境の対応（#27）
+  #   develop への push → dev
+  #   main への push    → stg → リリースの下書き → prd（承認後）→ リリースの公開
+  # どれも、同じコミットの Lint & Test / SAM validate & build が通ってから動く
+
   deploy-dev:
     name: Deploy dev
+    needs: [test, sam]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+    permissions:
+      contents: read
+      id-token: write # OIDC
+      actions: write # 古い実行から Deploy を起動し直すため
+    uses: ./.github/workflows/deploy.yml
+    with:
+      environment: dev
+
+  deploy-stg:
+    name: Deploy stg
     needs: [test, sam]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     permissions:
       contents: read
       id-token: write # OIDC
-      actions: write # 古い実行から main の Deploy を起動し直すため
+      actions: write # 古い実行から Deploy を起動し直すため
     uses: ./.github/workflows/deploy.yml
     with:
-      environment: dev
+      environment: stg
+
+  # main が更新されるたびに、前回のリリースからの変更点（PR の一覧）で下書きを作る（あれば作り直す）
+  draft-release:
+    name: Draft release
+    needs: [test, sam]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # リリースの下書き
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: ./scripts/ci/release.sh draft
+
+  # stg に出たら、prd は承認待ちで止まる（Environments の Required reviewers）。承認後にデプロイし、下書きを公開する
+  release:
+    name: Release
+    needs: [deploy-stg, draft-release]
+    if: needs.deploy-stg.outputs.deployed == 'true'
+    permissions:
+      contents: write
+      id-token: write # OIDC
+      actions: write
+    uses: ./.github/workflows/release.yml

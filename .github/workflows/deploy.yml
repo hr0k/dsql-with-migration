@@ -1,15 +1,17 @@
 name: Deploy
 
-# dev へは main へのマージ時に CI から呼ばれる（同じコミットの lint・テストが通ったときだけ）。
-# stg / prd は手動実行で環境を選ぶ。
+# 環境とブランチの対応（#27）
+#   dev : develop ブランチ（develop の CI から自動）
+#   stg : main ブランチ（main の CI から自動）
+#   prd : main ブランチ（main の CI から、承認後に自動）。切り戻しはリリースのタグ（v*）を手動で指定する
 # デプロイ時に CFn カスタムリソース経由で DB マイグレーションも実行される（#5 で Actions での実行に移す予定）。
-# vars.AWS_ROLE_ARN が未設定のとき: CI からの自動実行はスキップ、手動実行はエラーにする。
+# vars.AWS_ROLE_ARN が未設定のとき: 自動はスキップ、人の手動実行はエラーにする。
 #
-# 事前準備（環境ごとに GitHub Environments を作る: dev / stg / prd）
+# 事前準備（GitHub Environments: dev / stg / prd）
 #   vars.AWS_ROLE_ARN : OIDC で引き受ける IAM ロールの ARN
 #   vars.AWS_REGION   : デプロイ先リージョン（例: ap-northeast-1）
 #   vars.STACK_NAME   : 任意。既存スタック名がディレクトリ名と異なる場合に指定
-#   stg / prd は Deployment branches を main に限定する
+#   Deployment branches: dev は develop、stg は main、prd は main とタグ v*
 #   prd は Required reviewers を設定して承認制にする
 
 on:
@@ -18,10 +20,14 @@ on:
       environment:
         type: string
         default: dev
+    outputs:
+      deployed:
+        description: 実際にデプロイしたか（スキップなら false）
+        value: ${{ jobs.deploy.outputs.deployed }}
   workflow_dispatch:
     inputs:
       environment:
-        description: デプロイ先の環境
+        description: デプロイ先の環境（prd の切り戻しは「Use workflow from」でリリースのタグを選ぶ）
         type: choice
         options: [dev, stg, prd]
         default: dev
@@ -44,19 +50,21 @@ jobs:
     runs-on: ubuntu-24.04-arm # Lambda が arm64 のため、同じアーキテクチャでビルドする
     timeout-minutes: 45
     environment: ${{ inputs.environment || 'dev' }}
+    outputs:
+      deployed: ${{ steps.cfg.outputs.enabled }}
     env:
       SAM_CLI_TELEMETRY: "0"
       DEPLOY_ENV: ${{ inputs.environment || 'dev' }}
     steps:
       # デプロイしてよいかを判定する。順番に:
       # 1. AWS_ROLE_ARN が未設定なら、自動はスキップ、人の手動実行はエラー（何もしていないのに成功と出さない）
-      # 2. どの環境も main からだけデプロイする。前方のみのマイグレーションなので、未マージの版を
-      #    共有の DB に入れると、あとから main をデプロイしても DB にだけ差分が残るため
+      # 2. 環境ごとに決まったブランチ（prd の手動はリリースのタグも可）からだけデプロイする。
+      #    前方のみのマイグレーションなので、決まった流れ以外の版を共有の DB に入れないため
       # 3. 人の手動実行: そのコミットの CI（同じ実行の Lint & Test / SAM validate & build）が成功していること
-      # 4. 自動（CI から・起動し直し）: 自分のコミットが main の最新のときだけデプロイする。
-      #    CI から呼ばれて最新でない場合、待機ジョブの置き換えで最新のデプロイが失われていることがあるので、
-      #    最新の CI が終わっていて、そのデプロイが成功していなければ main で Deploy を起動し直す（auto=true）。
-      #    起動し直された実行は 3 と同じく CI の成功を確かめる
+      # 4. 自動（CI から・起動し直し）: 自分のコミットがそのブランチの最新のときだけデプロイする。
+      #    dev / stg は、CI から呼ばれて最新でない場合、待機ジョブの置き換えで最新のデプロイが失われていることが
+      #    あるので、最新の CI が終わっていてデプロイが成功していなければ Deploy を起動し直す（auto=true）。
+      #    prd は起動し直さない（承認とリリースの公開を伴うため。最新のリリースは Release を手動で実行する）
       - name: Check configuration
         id: cfg
         env:
@@ -77,16 +85,22 @@ jobs:
             echo "::error::$1"
             exit 1
           }
-          # 同じ CI 実行（main への push）の中で必須ジョブが両方成功していれば 0
+          # 同じ CI 実行（ブランチ $2 への push）の中で必須ジョブが両方成功していれば 0
           ci_passed() {
             local run_id passed
-            for run_id in $(gh api "repos/${REPO}/actions/workflows/ci.yml/runs?head_sha=$1&event=push&branch=main" --jq '.workflow_runs[].id'); do
+            for run_id in $(gh api "repos/${REPO}/actions/workflows/ci.yml/runs?head_sha=$1&event=push&branch=$2" --jq '.workflow_runs[].id'); do
               passed=$(gh api "repos/${REPO}/actions/runs/${run_id}/jobs" \
                 --jq '[.jobs[] | select((.name == "Lint & Test" or .name == "SAM validate & build") and .conclusion == "success") | .name] | unique | length')
               [ "$passed" -eq 2 ] && return 0
             done
             return 1
           }
+
+          case "$DEPLOY_ENV" in
+            dev) branch=develop ;;
+            stg | prd) branch=main ;;
+            *) fail "未知の環境です: ${DEPLOY_ENV}" ;;
+          esac
 
           manual=false
           if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$AUTO" != "true" ]; then
@@ -98,37 +112,42 @@ jobs:
             skip "環境 ${DEPLOY_ENV} に AWS_ROLE_ARN が未設定のため、デプロイをスキップします"
           fi
 
-          if [ "$REF" != "refs/heads/main" ]; then
-            fail "${DEPLOY_ENV} へは main ブランチからのみデプロイできます（実験は個人環境で）"
+          # 許すのは環境のブランチだけ。prd の手動実行に限り、リリースのタグ（切り戻し）も許す
+          if [ "$REF" != "refs/heads/${branch}" ]; then
+            if [ "$DEPLOY_ENV" = "prd" ] && [ "$manual" = "true" ] && [[ "$REF" == refs/tags/v* ]]; then
+              :
+            else
+              fail "${DEPLOY_ENV} へは ${branch} ブランチ$([ "$DEPLOY_ENV" = prd ] && echo "（切り戻しはリリースのタグ）")からのみデプロイできます"
+            fi
           fi
 
           if [ "$manual" = "true" ]; then
-            ci_passed "$SHA" || fail "${SHA:0:7} の CI（Lint & Test / SAM validate & build）が成功していません"
+            ci_passed "$SHA" "$branch" || fail "${SHA:0:7} の CI（${branch} への push の Lint & Test / SAM validate & build）が成功していません"
           else
-            latest=$(gh api "repos/${REPO}/commits/main" --jq .sha)
+            latest=$(gh api "repos/${REPO}/commits/${branch}" --jq .sha)
             if [ "$latest" != "$SHA" ]; then
-              if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-                skip "main の最新（${latest:0:7}）ではないため、スキップします（新しいコミットの実行に任せる）"
+              if [ "$EVENT_NAME" = "workflow_dispatch" ] || [ "$DEPLOY_ENV" = "prd" ]; then
+                skip "${branch} の最新（${latest:0:7}）ではないため、スキップします（新しいコミットの実行に任せる）"
               fi
-              running=$(gh api "repos/${REPO}/actions/workflows/ci.yml/runs?head_sha=${latest}&event=push&branch=main" \
+              running=$(gh api "repos/${REPO}/actions/workflows/ci.yml/runs?head_sha=${latest}&event=push&branch=${branch}" \
                 --jq '[.workflow_runs[] | select(.status != "completed")] | length')
               if [ "$running" -gt 0 ]; then
-                skip "main の最新（${latest:0:7}）の CI が実行中のため、そちらのデプロイに任せます"
+                skip "${branch} の最新（${latest:0:7}）の CI が実行中のため、そちらのデプロイに任せます"
               fi
               deployed=0
-              for run_id in $(gh api "repos/${REPO}/actions/workflows/ci.yml/runs?head_sha=${latest}&event=push&branch=main" --jq '.workflow_runs[].id'); do
+              for run_id in $(gh api "repos/${REPO}/actions/workflows/ci.yml/runs?head_sha=${latest}&event=push&branch=${branch}" --jq '.workflow_runs[].id'); do
                 n=$(gh api "repos/${REPO}/actions/runs/${run_id}/jobs" \
-                  --jq '[.jobs[] | select((.name | startswith("Deploy dev")) and .conclusion == "success")] | length')
+                  --jq "[.jobs[] | select((.name | startswith(\"Deploy ${DEPLOY_ENV}\")) and .conclusion == \"success\")] | length")
                 deployed=$((deployed + n))
               done
               if [ "$deployed" -gt 0 ]; then
-                skip "main の最新（${latest:0:7}）はデプロイ済みのため、スキップします"
+                skip "${branch} の最新（${latest:0:7}）はデプロイ済みのため、スキップします"
               fi
-              gh workflow run deploy.yml --repo "$REPO" --ref main -f environment=dev -f auto=true
-              skip "main の最新（${latest:0:7}）のデプロイが行われていないため、main で Deploy を起動し直しました"
+              gh workflow run deploy.yml --repo "$REPO" --ref "$branch" -f environment="$DEPLOY_ENV" -f auto=true
+              skip "${branch} の最新（${latest:0:7}）のデプロイが行われていないため、Deploy を起動し直しました"
             fi
             if [ "$AUTO" = "true" ]; then
-              ci_passed "$SHA" || skip "${SHA:0:7} の CI がまだ成功していないため、スキップします（CI が通れば、その CI からデプロイされる）"
+              ci_passed "$SHA" "$branch" || skip "${SHA:0:7} の CI がまだ成功していないため、スキップします（CI が通れば、その CI からデプロイされる）"
             fi
           fi
           echo "enabled=true" >> "$GITHUB_OUTPUT"

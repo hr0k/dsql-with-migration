@@ -81,19 +81,52 @@ mise deploy dev   # 開発環境
 mise deploy <your-env-name>
 ```
 
-#### GitHub Actions からデプロイする
+#### ブランチと環境
 
-main へマージすると CI が走り、同じコミットの lint・テストが通ったときだけ dev に自動でデプロイされる（DB マイグレーションも流れる）。  
-stg / prd は Actions タブの **Deploy** を手動実行し、環境を選ぶ。どの環境も main からだけデプロイでき、そのコミットの CI が成功している必要がある（未マージの版を共有の DB に入れないため。試すときは個人環境を使う）。  
+```
+feature ─(PR, squash)→ develop ─(PR, マージコミット)→ main
+                         │                           │
+                       dev に自動                    stg に自動 → リリースの下書き → prd（承認後）→ リリースを公開
+```
+
+| 環境 | どこから | いつ |
+|---|---|---|
+| 個人環境（例: hr0k） | 手元（`mise deploy <名前>`） | 試行錯誤・使用感の確認。使い終わったら消してよい |
+| dev | develop | develop へのマージで自動 |
+| stg | main | main へのマージで自動 |
+| prd | main（切り戻しはリリースのタグ） | stg のあと、承認されたら自動 |
+
+- feature ブランチは develop へ PR を出す（squash）。リリースするときは develop から main へ PR を出す（マージコミット。develop と main の履歴をそろえるため）
+- main が更新されるたびに、前回のリリースからの変更点（マージされた PR の一覧）でリリースの下書きを作る。prd へのデプロイが承認されて成功すると、下書きが公開され、タグ（`vYYYY.MM.DD`、同じ日の 2 回目以降は `.2`）が打たれる。公開されたリリース ＝ 本番に出た版
+- どの環境も、決まったブランチからだけデプロイでき、同じコミットの CI（Lint & Test / SAM validate & build）が通っている必要がある（前方のみのマイグレーションなので、決まった流れ以外の版を共有の DB に入れないため）
+- 自動の流れで最新が出せなかったときは、Actions の **Release** を main で手動実行する
+
+#### 切り戻し（本番で問題が起きたとき）
+
+1. **まずアプリを前のリリースに戻す**（ブランチは触らない）
+
+   ```bash
+   ./scripts/rollback.sh v2026.12.20   # 公開済みのリリースのタグ（gh release list で確認）
+   ```
+
+   Actions の Deploy をそのタグで起動するだけで、手元から AWS には触らない。prd の承認が必要。
+   DB は戻らない（前方のみ）。1 回のリリースで入れる DB の変更を「追加だけ」にしておけば、前の版のアプリでも動く。
+2. **直したものを出す**
+   - develop に出していない変更がない（または一緒に出してよい）: 通常どおり feature → develop → main
+   - develop にまだ出せない変更がある（hotfix）: main から `hotfix/<issue番号>_<説明>` を切って main へ PR → stg で確認 → 承認して prd → **main を develop に取り込む PR** を出す
+3. **DB を直すとき**は、マイグレーションファイルを消したり書き換えたりせず、打ち消す新しいファイルを足す
+
+#### GitHub Actions と AWS の準備
+
 AWS へは OIDC で IAM ロールを引き受けて接続する。事前に次を用意する。
 
 1. AWS アカウントに GitHub の OIDC プロバイダ（`token.actions.githubusercontent.com`）を作る
 2. デプロイ用 IAM ロールを作り、信頼ポリシーで本リポジトリの環境に限定する（`sub` が `repo:<owner>/<repo>:environment:<env>`）
-3. GitHub の Settings → Environments に dev / stg / prd を作り、Variables に `AWS_ROLE_ARN` と `AWS_REGION` を入れる
+3. GitHub の Settings → Environments（dev / stg / prd）の Variables に `AWS_ROLE_ARN` と `AWS_REGION` を入れる
    - 既存スタックの名前がリポジトリ名から作られる名前（`<env>-dsql-with-migration`）と違う場合は `STACK_NAME` も入れる
-4. stg / prd の Deployment branches and tags を `main` だけに制限する
-   - 信頼ポリシーの `sub` は環境までしか絞れないため、ブランチの制限は GitHub 側で行う（ワークフローでも main 以外は止める）
-5. prd には Required reviewers を設定し、承認してから動くようにする
+4. Environments の Deployment branches and tags（設定済み）: dev は `develop`、stg は `main`、prd は `main` とタグ `v*`
+   - 信頼ポリシーの `sub` は環境までしか絞れないため、ブランチの制限は GitHub 側で行う（ワークフローでも決まったブランチ以外は止める）
+5. prd は Required reviewers（設定済み）で承認してから動く
 
 #### CI
 
