@@ -1,0 +1,158 @@
+# AWS Emulator 上で DSQL クラスタを作り、マイグレーションを流す試験ジョブ。
+# エミュレーターの DSQL は extended query protocol を受け付けない（aws/aws-emulator#698）ため、
+# 当面は continue-on-error で置き、結果（どこで失敗するか）を見るために使う。
+name: emulator
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "src/functions/infra/db_migration/**"
+      - "src/layers/common/**"
+      - "scripts/emulator/**"
+      - ".github/workflows/emulator.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: emulator-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dsql-migration:
+    name: DSQL マイグレーション（AWS Emulator・試験）
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    continue-on-error: true
+    env:
+      EMULATOR_PORT: "9297"
+      # DSQL クラスタの PostgreSQL 待ち受けはこの範囲から割り当てられる（経路ごとに 1 クラスタ）
+      EMULATOR_LISTENER_PORT_RANGE: "9298-9299"
+    steps:
+      - uses: actions/checkout@v7
+
+      # setup-uv はメジャータグ（v10）を公開していないため、完全なバージョンで指定する
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: "3.13"
+
+      - name: Python 依存をインストール
+        run: |
+          uv venv
+          uv pip install -r pyproject.toml
+
+      - name: AWS Emulator をインストール（LTS/latest）
+        run: |
+          deb="$(mktemp -d)/aws-emulator.deb"
+          curl -fsSLo "$deb" https://downloads.aws.com/aws-emulator/packages/aws-emulator/LTS/latest/aws-emulator_amd64.deb
+          sudo apt-get install -y "$deb"
+          echo /opt/aws-emulator/bin >> "$GITHUB_PATH"
+
+      - name: AWS Emulator を起動（テレメトリ off）
+        run: |
+          aws-emulator -v
+          mkdir -p ~/.aws/emulator
+          nohup aws-emulator -p "$EMULATOR_PORT" -t off > ~/.aws/emulator/"$EMULATOR_PORT".log 2>&1 &
+          ca="$HOME/.aws/emulator/$EMULATOR_PORT/ca.pem"
+          for _ in $(seq 1 30); do
+            if [ -f "$ca" ] && curl -sf --cacert "$ca" "https://127.0.0.1:$EMULATOR_PORT/__admin/health"; then
+              echo
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "emulator did not become healthy" >&2
+          exit 1
+
+      - name: 接続用の環境変数ファイルを作る
+        run: |
+          d="$HOME/.aws/emulator/$EMULATOR_PORT"
+          cat > ~/.aws/emulator/"$EMULATOR_PORT".env <<EOF
+          export AWS_ENDPOINT_URL=https://127.0.0.1:$EMULATOR_PORT
+          export AWS_SHARED_CREDENTIALS_FILE=$d/emulator_credentials
+          export AWS_CONFIG_FILE=$d/config
+          export AWS_CA_BUNDLE=$d/ca.pem
+          export AWS_EC2_METADATA_DISABLED=true
+          export AWS_REGION=us-east-1
+          export AWS_DEFAULT_REGION=us-east-1
+          export AWS_PAGER=""
+          unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_PROFILE AWS_DEFAULT_PROFILE \
+            AWS_WEB_IDENTITY_TOKEN_FILE AWS_ROLE_ARN AWS_ROLE_SESSION_NAME AWS_CONTAINER_CREDENTIALS_RELATIVE_URI \
+            AWS_CONTAINER_CREDENTIALS_FULL_URI AWS_CONTAINER_AUTHORIZATION_TOKEN
+          EOF
+          # shellcheck disable=SC1090
+          . ~/.aws/emulator/"$EMULATOR_PORT".env
+          account=$(aws sts get-caller-identity --query Account --output text)
+          echo "account: $account"
+          # エミュレーターの固定アカウント（0 が 12 桁）であることを確認する
+          [[ "$account" =~ ^0{12}$ ]]
+
+      # 片方の適用結果がもう片方に影響しないよう、経路ごとに空のクラスタを用意する
+      - name: DSQL クラスタを経路ごとに作成して ACTIVE を待つ
+        id: cluster
+        run: |
+          # shellcheck disable=SC1090
+          . ~/.aws/emulator/"$EMULATOR_PORT".env
+          listening() { ss -ltnH | awk '{print $4}' | sed -n 's/^127\.0\.0\.1:\(929[89]\)$/\1/p' | sort; }
+          for path in default client_cursor; do
+            before=$(listening)
+            id=$(aws dsql create-cluster --no-deletion-protection-enabled --query identifier --output text)
+            echo "$path identifier: $id"
+            for _ in $(seq 1 60); do
+              status=$(aws dsql get-cluster --identifier "$id" --query status --output text)
+              echo "status: $status"
+              [ "$status" = "ACTIVE" ] && break
+              sleep 2
+            done
+            [ "$status" = "ACTIVE" ] || { echo "cluster did not become ACTIVE" >&2; exit 1; }
+            aws dsql get-cluster --identifier "$id" --output json
+            endpoint=$(aws dsql get-cluster --identifier "$id" --query endpoint --output text)
+            # endpoint にポートは含まれないため、作成で増えた待ち受けポートをこのクラスタのものとする
+            port=$(comm -13 <(echo "$before") <(listening))
+            [[ "$port" =~ ^929[89]$ ]] || { echo "could not determine the cluster port: $port" >&2; exit 1; }
+            echo "$path port: $port"
+            echo "endpoint_$path=$endpoint" >> "$GITHUB_OUTPUT"
+            echo "port_$path=$port" >> "$GITHUB_OUTPUT"
+          done
+          ss -ltn
+
+      - name: マイグレーション（psycopg 既定 = extended query protocol）
+        id: migrate_default
+        continue-on-error: true
+        env:
+          DSQL_CLUSTER_ENDPOINT: ${{ steps.cluster.outputs.endpoint_default }}
+          PGPORT: ${{ steps.cluster.outputs.port_default }}
+        run: |
+          # shellcheck disable=SC1090
+          . ~/.aws/emulator/"$EMULATOR_PORT".env
+          export PGSSLROOTCERT="$HOME/.aws/emulator/$EMULATOR_PORT/ca.pem" PGCONNECT_TIMEOUT=10
+          .venv/bin/python scripts/emulator/run_migrations.py
+
+      - name: マイグレーション（ClientCursor = simple query protocol の回避策）
+        id: migrate_client_cursor
+        env:
+          DSQL_CLUSTER_ENDPOINT: ${{ steps.cluster.outputs.endpoint_client_cursor }}
+          PGPORT: ${{ steps.cluster.outputs.port_client_cursor }}
+        run: |
+          # shellcheck disable=SC1090
+          . ~/.aws/emulator/"$EMULATOR_PORT".env
+          export PGSSLROOTCERT="$HOME/.aws/emulator/$EMULATOR_PORT/ca.pem" PGCONNECT_TIMEOUT=10
+          .venv/bin/python scripts/emulator/run_migrations.py --client-cursor
+
+      - name: 結果
+        if: always()
+        run: |
+          {
+            echo "## AWS Emulator DSQL マイグレーション（試験）"
+            echo "- psycopg 既定: ${{ steps.migrate_default.outcome }}"
+            echo "- ClientCursor 回避策: ${{ steps.migrate_client_cursor.outcome }}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: エミュレーターのログを保存
+        if: failure() || steps.migrate_default.outcome == 'failure'
+        uses: actions/upload-artifact@v7
+        with:
+          name: aws-emulator-log
+          path: ~/.aws/emulator/${{ env.EMULATOR_PORT }}.log
+          retention-days: 7
