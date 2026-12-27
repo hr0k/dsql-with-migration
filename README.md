@@ -21,9 +21,10 @@ localstack など docker によるエミュレータで実現できると状況�
 
 CI/CD を含む構成と、今後目指す構成（マイグレーションを GitHub Actions で実行）は [docs/architecture.md](./docs/architecture.md) を参照。
 
-## 課題事項
+## 設計判断と課題
 
-詳細は [docs/issue-list.md](./docs/issue-list.md) を参照してください。
+- 設計判断は [docs/adr/](./docs/adr/README.md) に月ごとに残している
+- 課題は GitHub Issues と [docs/issue-list.md](./docs/issue-list.md) を参照
 
 ## セットアップ
 
