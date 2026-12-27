@@ -40,7 +40,8 @@ if [ ! -f "$CONFIG_FILE" ]; then
 fi
 
 # Get AWS profile from config file
-AWS_PROFILE=$(grep -E "^profile" "$CONFIG_FILE" | sed 's/#.*//' | sed 's/.*= *"\([^"]*\)".*/\1/')
+# profile の行がないとき、何も出さずに終わらないよう || true を付けて下で知らせる
+AWS_PROFILE=$(grep -E "^profile" "$CONFIG_FILE" | sed 's/#.*//' | sed 's/.*= *"\([^"]*\)".*/\1/' || true)
 
 if [ -z "$AWS_PROFILE" ]; then
     echo "❌ Error: Could not find AWS profile in ${CONFIG_FILE}"
@@ -52,11 +53,15 @@ echo "   Using AWS profile: ${AWS_PROFILE}"
 echo ""
 
 # Get DSQL endpoint from CloudFormation outputs
-DSQL_ENDPOINT=$(aws cloudformation describe-stacks \
+# 失敗（スタックがない・認証切れなど）の理由は AWS CLI のエラーをそのまま見せる
+if ! DSQL_ENDPOINT=$(aws cloudformation describe-stacks \
     --stack-name "$STACK_NAME" \
     --profile "$AWS_PROFILE" \
     --query "Stacks[0].Outputs[?OutputKey=='DSQLClusterEndpoint'].OutputValue" \
-    --output text 2>/dev/null)
+    --output text); then
+    echo "❌ スタックの情報を取得できませんでした。認証（aws sso login など）と、デプロイ済みか（./scripts/deploy.sh ${ENV}）を確認してください"
+    exit 1
+fi
 
 if [ -z "$DSQL_ENDPOINT" ] || [ "$DSQL_ENDPOINT" == "None" ]; then
     echo "❌ DSQL endpoint not found. Deploy stack first: ./scripts/deploy.sh ${ENV}"
@@ -64,11 +69,15 @@ if [ -z "$DSQL_ENDPOINT" ] || [ "$DSQL_ENDPOINT" == "None" ]; then
 fi
 
 # Get AWS region from stack (extract from StackId ARN)
-AWS_REGION=$(aws cloudformation describe-stacks \
+if ! STACK_ID=$(aws cloudformation describe-stacks \
     --stack-name "$STACK_NAME" \
     --profile "$AWS_PROFILE" \
     --query "Stacks[0].StackId" \
-    --output text 2>/dev/null | cut -d: -f4)
+    --output text); then
+    echo "❌ スタックのリージョンを取得できませんでした"
+    exit 1
+fi
+AWS_REGION=$(cut -d: -f4 <<< "$STACK_ID")
 
 echo "✅ Found DSQL cluster:"
 echo "   Endpoint: ${DSQL_ENDPOINT}"

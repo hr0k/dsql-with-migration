@@ -9,6 +9,9 @@ if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
     exit 0
 fi
 
+# shellcheck source=scripts/lib/local-db.sh
+. scripts/lib/local-db.sh
+
 MIGRATION_DIR="src/functions/infra/db_migration/migrations"
 
 # Check if PostgreSQL is running
@@ -40,8 +43,7 @@ for MIGRATION_PATH in $MIGRATIONS; do
 
     echo "[$CURRENT/$TOTAL] Running: $MIGRATION_FILE"
 
-    OUTPUT=$(docker compose exec -T postgres psql -U postgres -d dsql_local -f "/docker-entrypoint-initdb.d/$MIGRATION_FILE" 2>&1)
-    if grep -q "ERROR" <<< "$OUTPUT"; then
+    if ! OUTPUT=$(run_local_sql "$MIGRATION_PATH" 2>&1); then
         echo "❌ Migration failed: $MIGRATION_FILE"
         echo "$OUTPUT"
         exit 1
