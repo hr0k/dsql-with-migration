@@ -19,7 +19,7 @@ Diagram:
     GitHub:
       Type: AWS::Diagram::Resource
       Preset: "Generic group"
-      Title: "GitHub Actions（main へのマージごと）"
+      Title: "GitHub Actions（デプロイのたび）"
       Direction: vertical
       Children:
         - Step1

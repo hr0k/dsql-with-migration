@@ -31,7 +31,7 @@ Diagram:
     Deploy:
       Type: AWS::Diagram::Resource
       Preset: "AWS CloudFormation"
-      Title: "Deploy（main で dev）"
+      Title: "Deploy（develop→dev、main→stg・prd）"
 
     # ---------- AWS ----------
     AWSCloud:

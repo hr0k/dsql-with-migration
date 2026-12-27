@@ -1,0 +1,56 @@
+name: Release
+
+# prd へのデプロイと、リリースの公開（#27）
+# - main の CI から呼ばれる: stg へのデプロイの後、prd の承認待ちで止まる。承認されたら prd にデプロイし、
+#   リリースの下書きを公開する（タグはここで打たれる）
+# - 手動で実行する（Use workflow from: main）: 自動の流れで最新が出せなかったときなどに、main の最新を出す
+# 切り戻し（前のリリースに戻す）は Deploy を、リリースのタグを選んで手動で実行する（scripts/rollback.sh）
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: write # リリースの公開（タグの作成）
+  id-token: write # OIDC
+  actions: write
+
+jobs:
+  # main 以外（リリースのタグなど）から動かすと、古いコミットを「最新のリリース」として公開してしまうため止める。
+  # 前のリリースへの切り戻しは Release ではなく Deploy をタグで実行する（scripts/rollback.sh）
+  check-ref:
+    name: Check ref
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: main 以外からは動かさない
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          if [ "$REF" != "refs/heads/main" ]; then
+            echo "::error::Release は main からだけ実行できます（${REF}）。前のリリースに戻すときは scripts/rollback.sh（Deploy をタグで実行）を使ってください"
+            exit 1
+          fi
+
+  deploy-prd:
+    name: Deploy prd
+    needs: [check-ref]
+    uses: ./.github/workflows/deploy.yml
+    with:
+      environment: prd
+
+  publish:
+    name: Publish release
+    needs: [deploy-prd]
+    if: needs.deploy-prd.outputs.deployed == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: ./scripts/ci/release.sh publish
