@@ -18,7 +18,7 @@ concurrency:
 jobs:
   test:
     name: Lint & Test
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -59,7 +59,7 @@ jobs:
 
   sam:
     name: SAM validate & build
-    runs-on: ubuntu-24.04-arm # Lambda が arm64 のため、同じアーキテクチャでビルドする
+    runs-on: ubuntu-26.04-arm # Lambda が arm64 のため、同じアーキテクチャでビルドする
     timeout-minutes: 15
     env:
       SAM_CLI_TELEMETRY: "0"
@@ -115,7 +115,7 @@ jobs:
     name: Draft release
     needs: [test, sam]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: write # リリースの下書き

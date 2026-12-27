@@ -22,7 +22,7 @@ concurrency:
 jobs:
   dsql-migration:
     name: DSQL マイグレーション（AWS Emulator・試験）
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     continue-on-error: true
     env:
