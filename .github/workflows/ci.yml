@@ -1,0 +1,83 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  # PR は同じブランチの新しい push で古い実行を止める。
+  # main は実行ごとに別グループにし、テストがデプロイの後ろで待ったり、待機中に取り消されたりしないようにする。
+  # dev へのデプロイの順番は deploy.yml 側のロックと「main の最新か」の確認で守る
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: Lint & Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.4.2 # v10 のメジャータグは提供されていない
+        with:
+          python-version: "3.13"
+          enable-cache: true
+
+      - name: Install dependencies
+        run: |
+          uv venv --clear
+          uv pip install -e ".[dev,test]"
+
+      - name: Ruff (lint)
+        run: uv run --no-sync ruff check --output-format=github .
+
+      - name: Ruff (format)
+        run: uv run --no-sync ruff format --check .
+
+      - name: dsql-lint (migrations)
+        # 版を固定する（新しい検査ルールで、適用済みで直せない SQL が急に落ちないように）。上げるときは明示的に
+        run: uvx dsql-lint@0.2.22 src/functions/infra/db_migration/migrations/*.sql
+
+      - name: Pytest
+        run: uv run --no-sync pytest --cov=src --cov-report=term
+
+  sam:
+    name: SAM validate & build
+    runs-on: ubuntu-24.04-arm # Lambda が arm64 のため、同じアーキテクチャでビルドする
+    timeout-minutes: 15
+    env:
+      SAM_CLI_TELEMETRY: "0"
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - uses: aws-actions/setup-sam@v3
+        with:
+          use-installer: true
+
+      - name: sam validate
+        run: sam validate --lint --region ap-northeast-1
+
+      - name: sam build
+        run: sam build
+
+  # main へのマージ時だけ、同じコミットの CI が通ったら dev にデプロイする
+  deploy-dev:
+    name: Deploy dev
+    needs: [test, sam]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      id-token: write # OIDC
+      actions: write # 古い実行から main の Deploy を起動し直すため
+    uses: ./.github/workflows/deploy.yml
+    with:
+      environment: dev

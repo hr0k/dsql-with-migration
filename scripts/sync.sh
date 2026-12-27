@@ -17,7 +17,8 @@ fi
 readonly ENV=$1
 readonly WATCH_MODE=${2:-}
 readonly DIRNAME=$(basename "$(pwd)")
-readonly STACK_NAME="${ENV}-${DIRNAME}"
+# STACK_NAME を渡すとそれを使う（Actions とローカルで同じスタックを指すため）
+readonly STACK_NAME="${STACK_NAME:-${ENV}-${DIRNAME}}"
 readonly CONFIG_FILE="samconfig/${ENV}.toml"
 
 if [ ! -f "$CONFIG_FILE" ]; then
