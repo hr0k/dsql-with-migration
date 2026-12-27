@@ -2,7 +2,7 @@
 
 接続には公式の Aurora DSQL Connector for Python（aurora_dsql_psycopg）を使う。
 IAM 認証トークンは接続ごとにコネクタが生成するため、自前でのトークン生成は行わない。
-OCC 競合などのリトライはコネクタの対象外のため、tenacity で行う。
+コネクタの OCC リトライは接続プール経由のときだけで、connect() 単体ではリトライしないため、tenacity で行う。
 """
 
 import aurora_dsql_psycopg as dsql

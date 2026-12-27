@@ -176,7 +176,7 @@ sam init から作成したプロジェクトのため、簡易的に以下の A
 Lambda からの接続は共通 Layer の `dsql.dsql_client.get_dsql_connection()` を使う。  
 内部では公式の [Aurora DSQL Connector for Python](https://docs.aws.amazon.com/aurora-dsql/latest/userguide/SECTION_program-with-dsql-connector-for-python.html)（`aurora_dsql_psycopg`）で接続し、IAM 認証トークンは接続のたびにコネクタが生成する。
 
-OCC 競合（SQLSTATE `40001` / `OC000` / `OC001`）のリトライはコネクタでは行わないため、`execute_query()` 側で tenacity によりトランザクションごとリトライしている。
+コネクタには OCC リトライの仕組みもあるが、接続プール経由で使う場合に限られ、ここで使う `connect()` 単体ではリトライしない。そのため OCC 競合（SQLSTATE `40001` / `OC000` / `OC001`）は `execute_query()` 側で tenacity によりトランザクションごとリトライしている。
 
 ## その他の注意点
 
