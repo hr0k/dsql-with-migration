@@ -6,7 +6,7 @@ Aurora DSQL + Lambda + API Gateway のサーバーレスアプリケーション
 CFn Custom Resource(Lambda) を利用して実装している。
 
 CI/CD は GitHub Actions で行う（`.github/workflows/`）。  
-PR と main への push で lint・テスト・SAM のビルドを回し、デプロイは手動実行で環境を選ぶ。
+PR と main への push で lint・テスト・SAM のビルドを回す。main では CI が通ると dev に自動でデプロイし、DB マイグレーションも流れる。stg / prd へのデプロイは手動実行で環境を選ぶ。
 
 Aurora DSQL は各人作成するようにしている。  
 その理由としては

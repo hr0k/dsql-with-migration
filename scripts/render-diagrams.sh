@@ -20,10 +20,16 @@ fi
 tmp_dir=$(mktemp -d)
 trap 'rm -r "$tmp_dir"' EXIT
 
+# フォントのパスは YAML の二重引用符内に入るので \ と " をエスケープし、
+# さらに sed の置換文字列として \ & | をエスケープする
+font_yaml=${DIAGRAM_FONT//\\/\\\\}
+font_yaml=${font_yaml//\"/\\\"}
+font_sed=$(printf '%s' "$font_yaml" | sed -e 's/[\\&|]/\\&/g')
+
 for src in docs/diagrams/*.yaml; do
     name=$(basename "$src" .yaml)
     out="docs/pic/architecture-${name}.png"
-    sed "s|__FONT__|${DIAGRAM_FONT}|g" "$src" > "${tmp_dir}/${name}.yaml"
+    sed "s|__FONT__|${font_sed}|g" "$src" > "${tmp_dir}/${name}.yaml"
     awsdac "${tmp_dir}/${name}.yaml" -o "$out" -f
     echo "✅ ${out}"
 done
