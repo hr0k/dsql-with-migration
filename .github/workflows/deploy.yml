@@ -1,0 +1,177 @@
+name: Deploy
+
+# dev へは main へのマージ時に CI から呼ばれる（同じコミットの lint・テストが通ったときだけ）。
+# stg / prd は手動実行で環境を選ぶ。
+# デプロイ時に CFn カスタムリソース経由で DB マイグレーションも実行される（#5 で Actions での実行に移す予定）。
+# vars.AWS_ROLE_ARN が未設定のとき: CI からの自動実行はスキップ、手動実行はエラーにする。
+#
+# 事前準備（環境ごとに GitHub Environments を作る: dev / stg / prd）
+#   vars.AWS_ROLE_ARN : OIDC で引き受ける IAM ロールの ARN
+#   vars.AWS_REGION   : デプロイ先リージョン（例: ap-northeast-1）
+#   vars.STACK_NAME   : 任意。既存スタック名がディレクトリ名と異なる場合に指定
+#   stg / prd は Deployment branches を main に限定する
+#   prd は Required reviewers を設定して承認制にする
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        type: string
+        default: dev
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: デプロイ先の環境
+        type: choice
+        options: [dev, stg, prd]
+        default: dev
+      auto:
+        description: 自動デプロイの起動し直し（通常は指定しない）
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  id-token: write # OIDC
+  actions: write # 自動デプロイの起動し直し（gh workflow run）
+
+jobs:
+  deploy:
+    name: Deploy (${{ inputs.environment || 'dev' }})
+    concurrency:
+      group: deploy-${{ inputs.environment || 'dev' }}
+      cancel-in-progress: false # デプロイ途中で止めない
+    runs-on: ubuntu-24.04-arm # Lambda が arm64 のため、同じアーキテクチャでビルドする
+    timeout-minutes: 45
+    environment: ${{ inputs.environment || 'dev' }}
+    env:
+      SAM_CLI_TELEMETRY: "0"
+      DEPLOY_ENV: ${{ inputs.environment || 'dev' }}
+    steps:
+      # デプロイしてよいかを判定する。順番に:
+      # 1. AWS_ROLE_ARN が未設定なら、自動はスキップ、人の手動実行はエラー（何もしていないのに成功と出さない）
+      # 2. どの環境も main からだけデプロイする。前方のみのマイグレーションなので、未マージの版を
+      #    共有の DB に入れると、あとから main をデプロイしても DB にだけ差分が残るため
+      # 3. 人の手動実行: そのコミットの CI（同じ実行の Lint & Test / SAM validate & build）が成功していること
+      # 4. 自動（CI から・起動し直し）: 自分のコミットが main の最新のときだけデプロイする。
+      #    CI から呼ばれて最新でない場合、待機ジョブの置き換えで最新のデプロイが失われていることがあるので、
+      #    最新の CI が終わっていて、そのデプロイが成功していなければ main で Deploy を起動し直す（auto=true）。
+      #    起動し直された実行は 3 と同じく CI の成功を確かめる
+      - name: Check configuration
+        id: cfg
+        env:
+          ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
+          EVENT_NAME: ${{ github.event_name }}
+          AUTO: ${{ inputs.auto }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          REF: ${{ github.ref }}
+          SHA: ${{ github.sha }}
+        run: |
+          skip() {
+            echo "::notice::$1"
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          }
+          fail() {
+            echo "::error::$1"
+            exit 1
+          }
+          # 同じ CI 実行（main への push）の中で必須ジョブが両方成功していれば 0
+          ci_passed() {
+            local run_id passed
+            for run_id in $(gh api "repos/${REPO}/actions/workflows/ci.yml/runs?head_sha=$1&event=push&branch=main" --jq '.workflow_runs[].id'); do
+              passed=$(gh api "repos/${REPO}/actions/runs/${run_id}/jobs" \
+                --jq '[.jobs[] | select((.name == "Lint & Test" or .name == "SAM validate & build") and .conclusion == "success") | .name] | unique | length')
+              [ "$passed" -eq 2 ] && return 0
+            done
+            return 1
+          }
+
+          manual=false
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$AUTO" != "true" ]; then
+            manual=true
+          fi
+
+          if [ -z "$ROLE_ARN" ]; then
+            [ "$manual" = "true" ] && fail "環境 ${DEPLOY_ENV} に AWS_ROLE_ARN が未設定です"
+            skip "環境 ${DEPLOY_ENV} に AWS_ROLE_ARN が未設定のため、デプロイをスキップします"
+          fi
+
+          if [ "$REF" != "refs/heads/main" ]; then
+            fail "${DEPLOY_ENV} へは main ブランチからのみデプロイできます（実験は個人環境で）"
+          fi
+
+          if [ "$manual" = "true" ]; then
+            ci_passed "$SHA" || fail "${SHA:0:7} の CI（Lint & Test / SAM validate & build）が成功していません"
+          else
+            latest=$(gh api "repos/${REPO}/commits/main" --jq .sha)
+            if [ "$latest" != "$SHA" ]; then
+              if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+                skip "main の最新（${latest:0:7}）ではないため、スキップします（新しいコミットの実行に任せる）"
+              fi
+              running=$(gh api "repos/${REPO}/actions/workflows/ci.yml/runs?head_sha=${latest}&event=push&branch=main" \
+                --jq '[.workflow_runs[] | select(.status != "completed")] | length')
+              if [ "$running" -gt 0 ]; then
+                skip "main の最新（${latest:0:7}）の CI が実行中のため、そちらのデプロイに任せます"
+              fi
+              deployed=0
+              for run_id in $(gh api "repos/${REPO}/actions/workflows/ci.yml/runs?head_sha=${latest}&event=push&branch=main" --jq '.workflow_runs[].id'); do
+                n=$(gh api "repos/${REPO}/actions/runs/${run_id}/jobs" \
+                  --jq '[.jobs[] | select((.name | startswith("Deploy dev")) and .conclusion == "success")] | length')
+                deployed=$((deployed + n))
+              done
+              if [ "$deployed" -gt 0 ]; then
+                skip "main の最新（${latest:0:7}）はデプロイ済みのため、スキップします"
+              fi
+              gh workflow run deploy.yml --repo "$REPO" --ref main -f environment=dev -f auto=true
+              skip "main の最新（${latest:0:7}）のデプロイが行われていないため、main で Deploy を起動し直しました"
+            fi
+            if [ "$AUTO" = "true" ]; then
+              ci_passed "$SHA" || skip "${SHA:0:7} の CI がまだ成功していないため、スキップします（CI が通れば、その CI からデプロイされる）"
+            fi
+          fi
+          echo "enabled=true" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v7
+        if: steps.cfg.outputs.enabled == 'true'
+
+      - uses: actions/setup-python@v7
+        if: steps.cfg.outputs.enabled == 'true'
+        with:
+          python-version: "3.13"
+
+      - uses: aws-actions/setup-sam@v3
+        if: steps.cfg.outputs.enabled == 'true'
+        with:
+          use-installer: true
+
+      - uses: aws-actions/configure-aws-credentials@v6
+        if: steps.cfg.outputs.enabled == 'true'
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: gha-deploy-${{ env.DEPLOY_ENV }}-${{ github.run_id }}
+
+      # samconfig/<env>.toml は手元向けに profile を指定しているため、
+      # 同じ名前のプロファイルに OIDC で得た一時認証情報を入れる（ランナーは使い捨て）
+      - name: Map OIDC credentials to the samconfig profile
+        if: steps.cfg.outputs.enabled == 'true'
+        env:
+          ENV_NAME: ${{ env.DEPLOY_ENV }}
+        run: |
+          profile=$(grep -E '^profile' "samconfig/${ENV_NAME}.toml" | sed 's/#.*//' | sed 's/.*= *"\([^"]*\)".*/\1/')
+          if [ -z "$profile" ]; then
+            echo "::error::samconfig/${ENV_NAME}.toml に profile がありません"
+            exit 1
+          fi
+          aws configure set aws_access_key_id "$AWS_ACCESS_KEY_ID" --profile "$profile"
+          aws configure set aws_secret_access_key "$AWS_SECRET_ACCESS_KEY" --profile "$profile"
+          aws configure set aws_session_token "$AWS_SESSION_TOKEN" --profile "$profile"
+          aws configure set region "$AWS_REGION" --profile "$profile"
+
+      - name: Deploy
+        if: steps.cfg.outputs.enabled == 'true'
+        env:
+          STACK_NAME: ${{ vars.STACK_NAME }}
+        run: ./scripts/deploy.sh "$DEPLOY_ENV"

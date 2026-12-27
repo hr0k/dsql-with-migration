@@ -5,8 +5,8 @@ Aurora DSQL + Lambda + API Gateway のサーバーレスアプリケーション
 デプロイ時(Create, Update, Delete)に自動実行されるフォワード型の DB マイグレーション機能を  
 CFn Custom Resource(Lambda) を利用して実装している。
 
-CICD Pipeline について細かいものは本プロジェクトでは整備していない。  
-シンプルにスタックデプロイにスコープを当てている。
+CI/CD は GitHub Actions で行う（`.github/workflows/`）。  
+PR と main への push で lint・テスト・SAM のビルドを回す。main では CI が通ると dev に自動でデプロイし、DB マイグレーションも流れる。stg / prd へのデプロイは手動実行で環境を選ぶ。
 
 Aurora DSQL は各人作成するようにしている。  
 その理由としては
@@ -18,6 +18,8 @@ Aurora DSQL は各人作成するようにしている。
 localstack など docker によるエミュレータで実現できると状況変化すると考えます。
 
 <img src="./docs/pic/arch.dio.png" alt="システム構成図" width="600">
+
+CI/CD を含む構成と、今後目指す構成（マイグレーションを GitHub Actions で実行）は [docs/architecture.md](./docs/architecture.md) を参照。
 
 ## 課題事項
 
@@ -72,13 +74,35 @@ vim samconfig/your-env-name.toml  # profile, tagsを編集
 
 aws profile が各自設定済みであることを前提とする。
 
-コマンドは次のとおりで samconfig/ 下で記述した profile に基づいてデプロイが可能。  
-本リポジトリでは CI などは設けておらず、stg, prd も同様に実行ができる。
+コマンドは次のとおりで samconfig/ 下で記述した profile に基づいてデプロイが可能。
 
 ```bash
 mise deploy dev   # 開発環境
 mise deploy <your-env-name>
 ```
+
+#### GitHub Actions からデプロイする
+
+main へマージすると CI が走り、同じコミットの lint・テストが通ったときだけ dev に自動でデプロイされる（DB マイグレーションも流れる）。  
+stg / prd は Actions タブの **Deploy** を手動実行し、環境を選ぶ。どの環境も main からだけデプロイでき、そのコミットの CI が成功している必要がある（未マージの版を共有の DB に入れないため。試すときは個人環境を使う）。  
+AWS へは OIDC で IAM ロールを引き受けて接続する。事前に次を用意する。
+
+1. AWS アカウントに GitHub の OIDC プロバイダ（`token.actions.githubusercontent.com`）を作る
+2. デプロイ用 IAM ロールを作り、信頼ポリシーで本リポジトリの環境に限定する（`sub` が `repo:<owner>/<repo>:environment:<env>`）
+3. GitHub の Settings → Environments に dev / stg / prd を作り、Variables に `AWS_ROLE_ARN` と `AWS_REGION` を入れる
+   - 既存スタックの名前がリポジトリ名から作られる名前（`<env>-dsql-with-migration`）と違う場合は `STACK_NAME` も入れる
+4. stg / prd の Deployment branches and tags を `main` だけに制限する
+   - 信頼ポリシーの `sub` は環境までしか絞れないため、ブランチの制限は GitHub 側で行う（ワークフローでも main 以外は止める）
+5. prd には Required reviewers を設定し、承認してから動くようにする
+
+#### CI
+
+PR と main への push で次を実行する（AWS 認証は使わない）。
+
+- ruff（lint・format チェック）
+- pytest
+- dsql-lint（マイグレーション SQL が DSQL で通るか。版は固定）
+- `sam validate --lint` と `sam build`
 
 template.yaml 内で DB マイグレーションのタイミングを操作しており、  
 DependsOn でアプリケーションより前に実行されるようになっている。

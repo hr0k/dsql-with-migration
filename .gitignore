@@ -254,3 +254,5 @@ samconfig/*.toml
 !samconfig/example.toml
 
 # End of https://www.gitignore.io/api/osx,linux,python,windows,pycharm,visualstudiocode
+# Claude Code が作業用に作る worktree
+.claude/worktrees/
