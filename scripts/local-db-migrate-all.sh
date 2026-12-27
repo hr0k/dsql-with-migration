@@ -22,7 +22,7 @@ echo "🔧 Running all migrations in order..."
 echo ""
 
 # Get all .sql files and sort them
-MIGRATIONS=$(ls -1 "$MIGRATION_DIR"/*.sql 2>/dev/null | sort)
+MIGRATIONS=$(find "$MIGRATION_DIR" -maxdepth 1 -name '*.sql' 2>/dev/null | sort)
 
 if [ -z "$MIGRATIONS" ]; then
     echo "❌ No migration files found in $MIGRATION_DIR"

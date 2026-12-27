@@ -24,7 +24,7 @@ load_repo_dotenv
 if [ $# -eq 0 ]; then
     echo "❌ Environment name required"
     echo "Usage: ./scripts/dsql-token.sh <env>"
-    echo "Available: $(ls -1 samconfig/*.toml 2>/dev/null | xargs -n 1 basename | sed 's/.toml$//' | tr '\n' ' ')"
+    echo "Available: $(find samconfig -maxdepth 1 -name '*.toml' -exec basename {} .toml \; 2>/dev/null | sort | tr '\n' ' ')"
     exit 1
 fi
 

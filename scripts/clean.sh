@@ -18,7 +18,7 @@ rm -rf .mypy_cache/
 rm -rf htmlcov/
 rm -rf dist/
 rm -rf build/
-rm -rf *.egg-info
+rm -rf ./*.egg-info
 
 find . -type d -name __pycache__ -exec rm -rf {} + 2>/dev/null || true
 find . -type f -name "*.pyc" -delete

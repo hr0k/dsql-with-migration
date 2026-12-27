@@ -13,14 +13,15 @@ if [ $# -eq 0 ]; then
 fi
 
 readonly ENV=$1
-readonly DIRNAME=$(basename "$(pwd)")
+DIRNAME=$(basename "$(pwd)")
+readonly DIRNAME
 # STACK_NAME を渡すとそれを使う（Actions とローカルで同じスタックを指すため）
 readonly STACK_NAME="${STACK_NAME:-${ENV}-${DIRNAME}}"
 readonly CONFIG_FILE="samconfig/${ENV}.toml"
 
 if [ ! -f "$CONFIG_FILE" ]; then
     echo -e "${RED}Error: Config file not found: ${CONFIG_FILE}${NC}"
-    ls -1 samconfig/*.toml 2>/dev/null | sed 's/^/  /'
+    find samconfig -maxdepth 1 -name '*.toml' 2>/dev/null | sort | sed 's/^/  /'
     exit 1
 fi
 
@@ -28,7 +29,8 @@ echo -e "${GREEN}🚀 Deploying ${ENV}${NC}"
 echo -e "${BLUE}   Stack: ${STACK_NAME}${NC}"
 
 # タイムスタンプを生成（毎回変わるのでマイグレーションが必ずトリガーされる）
-readonly DEPLOYMENT_VERSION=$(date +%s)
+DEPLOYMENT_VERSION=$(date +%s)
+readonly DEPLOYMENT_VERSION
 
 # GitHub Actions では対話できないため変更セットの確認を省く（承認は GitHub Environments で行う）。
 # 手元のシェルで CI=true が設定されていても確認が飛ばないよう、GITHUB_ACTIONS で判定する
