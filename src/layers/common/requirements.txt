@@ -1,7 +1,7 @@
-psycopg[binary]==3.2.12
+psycopg[binary]==3.3.11
 aurora-dsql-python-connector[psycopg]==0.2.7
-boto3==1.40.69
-pydantic==2.12.2
-pydantic-settings==2.11.0
-tenacity==9.0.0
-aws-lambda-powertools==3.22.1
+boto3==1.45.8
+pydantic==2.14.4
+pydantic-settings==2.16.4
+tenacity==9.2.1
+aws-lambda-powertools==3.42.2
