@@ -2,8 +2,8 @@
 # https://mise.jdx.dev/configuration.html
 
 [tools]
-python = "3.13"
-"npm:@anthropic-ai/claude-code" = "latest"
+python = "3.13.18"
+"npm:@anthropic-ai/claude-code" = "2.1.358"
 
 [env]
 # Python環境変数

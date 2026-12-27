@@ -215,6 +215,17 @@ Lambda からの接続は共通 Layer の `dsql.dsql_client.get_dsql_connection(
 スタックを削除してもカスタムリソースのログが残ることがある。  
 これはカスタムリソースが delete イベントをキャッチして実行する Lambda が Logs を自動生成しているからである。
 
+## バージョンの固定
+
+パッケージ、GitHub Actions、CI で使うツールのバージョンは厳密に固定する（`>=` や `latest` は使わない）。更新は PR で明示的に行う。
+
+- Dependabot が更新 PR を出すもの: GitHub Actions（コミット SHA で固定）、`pyproject.toml`、Lambda の `requirements.txt`
+- 手で更新するもの:
+  - `.github/workflows/*.yml` の uv（`setup-uv` の `version`）、SAM CLI（`setup-sam` の `version`）、Python（パッチ版まで）、dsql-lint（`uvx dsql-lint@...`）、AWS Emulator（`AWS_EMULATOR_VERSION`）
+  - `mise.toml` の Python と Claude Code CLI
+  - `docs/diagrams/*.yaml` の図の定義（diagram-as-code のコミット SHA）
+  - `template.yaml` の Powertools レイヤーの版
+
 ## Copyright
 
 Copyright (c) 2025 hr0k. All Rights Reserved.
