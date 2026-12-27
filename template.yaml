@@ -14,6 +14,14 @@ Parameters:
     Default: "auto"
     Description: Auto-generated timestamp to trigger migration on every deployment
 
+  AlarmTopicArn:
+    Type: String
+    Default: ""
+    Description: 切り戻し用アラームの通知先 SNS トピックの ARN（任意。空なら通知しない。切り戻し自体は通知なしで動く）
+
+Conditions:
+  HasAlarmTopic: !Not [!Equals [!Ref AlarmTopicArn, ""]]
+
 Mappings:
   EnvMap:
     Fn::Transform:
@@ -189,6 +197,14 @@ Resources:
       CodeUri: src/functions/api/web-api/
       Handler: app.lambda_handler
       Description: Web API handler with Lambda Powertools
+      # 新しい版を発行して live エイリアスに付け、API Gateway は live を呼ぶ
+      AutoPublishAlias: live
+      # CodeDeploy が live の向き先を切り替える。切り替え中に Alarms が鳴ったら前の版へ自動で戻す
+      DeploymentPreference:
+        Type: !FindInMap [EnvMap, !Ref Environment, DeploymentType]
+        Alarms:
+          - !Ref WebApiServerErrorsAlarm
+          - !Ref WebApiAliasErrorsAlarm
       Policies:
         - Statement:
           - Effect: Allow
@@ -208,6 +224,56 @@ Resources:
             RestApiId: !Ref RestApiV1
             Path: /{environment}/{proxy+}
             Method: ANY
+
+  ######### AWS::CloudWatch::Alarm ########
+  # 段階的デプロイ（DeploymentPreference）が切り替え中に見張るアラーム。どちらも新しい版だけを見る
+  # （ステージ全体の 5xx などを使うと、まだ旧版に流れている通信の失敗でも新しい版を戻してしまうため使わない）。
+  # 切り替えが終わった後に鳴っても自動では戻らない（AlarmTopicArn があれば通知のみ）。
+  WebApiServerErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${AWS::StackName}-WebApiFunction-live-5xx"
+      AlarmDescription: 新しい版の Web API が 5xx を返した（アプリが出すメトリクス ServerErrors。例外を捕まえて返した 500 も含む）
+      # src/functions/api/web-api/app.py の record_server_error と名前・ディメンションをそろえる
+      Namespace: !Sub "${AWS::StackName}-metrics"
+      MetricName: ServerErrors
+      Dimensions:
+        - Name: service
+          Value: !Ref AWS::StackName
+        - Name: function_version
+          Value: !GetAtt WebApiFunction.Version.Version
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: !If [HasAlarmTopic, [!Ref AlarmTopicArn], !Ref AWS::NoValue]
+      OKActions: !If [HasAlarmTopic, [!Ref AlarmTopicArn], !Ref AWS::NoValue]
+
+  # アプリが応答を返せずに終わった失敗（タイムアウト・メモリ不足・起動時の例外など）は上のメトリクスに出ないので、Lambda の Errors でも見る
+  WebApiAliasErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${AWS::StackName}-WebApiFunction-live-errors"
+      AlarmDescription: live エイリアス経由で動いた新しい版の Lambda が失敗した（タイムアウト・クラッシュなど）
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref WebApiFunction
+        - Name: Resource
+          Value: !Sub "${WebApiFunction}:live"
+        - Name: ExecutedVersion
+          Value: !GetAtt WebApiFunction.Version.Version
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: !If [HasAlarmTopic, [!Ref AlarmTopicArn], !Ref AWS::NoValue]
+      OKActions: !If [HasAlarmTopic, [!Ref AlarmTopicArn], !Ref AWS::NoValue]
 
   ######### AWS::IAM::Role ########
   DSQLBackupRole:

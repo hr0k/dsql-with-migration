@@ -1,5 +1,6 @@
 dev:
   LogLevel: INFO
+  DeploymentType: AllAtOnce
   DeletionProtectionEnabled: false
   LogRetentionDays: 30
   LambdaLayerRetentionPolicy: Retain
@@ -8,6 +9,7 @@ dev:
 
 stg:
   LogLevel: WARN
+  DeploymentType: AllAtOnce
   DeletionProtectionEnabled: false
   LogRetentionDays: 180
   LambdaLayerRetentionPolicy: Retain
@@ -16,6 +18,8 @@ stg:
 
 prd:
   LogLevel: WARN
+  # Lambda の切り替え方（CodeDeploy）。prd は一部の通信から段階的に移し、アラームで自動的に戻す
+  DeploymentType: Canary10Percent5Minutes
   DeletionProtectionEnabled: true
   LogRetentionDays: 180
   LambdaLayerRetentionPolicy: Retain
@@ -25,6 +29,7 @@ prd:
 #### personal environments ####
 hr0k:
   LogLevel: INFO
+  DeploymentType: AllAtOnce
   DeletionProtectionEnabled: false
   LogRetentionDays: 14
   LambdaLayerRetentionPolicy: Delete
