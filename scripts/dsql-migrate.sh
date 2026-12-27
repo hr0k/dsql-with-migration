@@ -11,10 +11,9 @@ fi
 
 # mise と同じく .env があれば読み込む
 if [ -f .env ]; then
-    set -a
-    # shellcheck source=/dev/null
-    . ./.env
-    set +a
+    # shellcheck source=scripts/lib/dotenv.sh
+    . scripts/lib/dotenv.sh
+    load_dotenv .env
 fi
 
 if [ $# -eq 0 ]; then

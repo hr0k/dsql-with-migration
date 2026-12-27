@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# load_dotenv のテスト。手動で実行する: ./scripts/lib/test_dotenv.sh
+# shellcheck disable=SC2016  # 展開されないことを確かめるため、あえて単一引用符で書く
+set -euo pipefail
+
+# shellcheck source=scripts/lib/dotenv.sh
+. "$(dirname "${BASH_SOURCE[0]}")/dotenv.sh"
+
+tmp=$(mktemp)
+trap 'rm "$tmp"' EXIT
+
+printf '%s\n' \
+    '# comment' \
+    '' \
+    'KEY = value' \
+    'A="x y"' \
+    "B='z'" \
+    'export C=1' \
+    'SPACES=a b c' \
+    'HASH=a#b' \
+    'INLINE=v # comment' \
+    'QUOTED="q # in" # comment' \
+    'EMPTY= # comment' \
+    'CMD=$(whoami) `id` $HOME' \
+    'EQ=a=b' \
+    'OVERRIDE=from-file' \
+    'file=f' \
+    '1BAD=x' \
+    'no-equal' > "$tmp"
+printf 'CRLF=crlf\r\n\r\nLAST=no-newline' >> "$tmp"
+
+export OVERRIDE=from-env
+load_dotenv "$tmp" 2>/dev/null
+
+failed=0
+check() {
+    if [ "${!1-<unset>}" != "$2" ]; then
+        echo "❌ $1: expected [$2], got [${!1-<unset>}]"
+        failed=1
+    fi
+}
+
+check KEY value
+check A 'x y'
+check B z
+check C 1
+check SPACES 'a b c'
+check HASH 'a#b'
+check INLINE v
+check QUOTED 'q # in'
+check EMPTY ''
+check CMD '$(whoami) `id` $HOME'
+check EQ 'a=b'
+check OVERRIDE from-file
+check file f
+check CRLF crlf
+check LAST no-newline
+
+[ "$failed" -eq 0 ] && echo "✅ dotenv tests passed"
+exit "$failed"

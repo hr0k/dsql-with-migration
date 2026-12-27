@@ -10,15 +10,16 @@ if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
 fi
 
 # mise と同じく .env があれば読み込む
+# 呼び出し元のシェルの PYTHONPATH は mise と同様に引き継がない
+unset PYTHONPATH
 if [ -f .env ]; then
-    set -a
-    # shellcheck source=/dev/null
-    . ./.env
-    set +a
+    # shellcheck source=scripts/lib/dotenv.sh
+    . scripts/lib/dotenv.sh
+    load_dotenv .env
 fi
 
-# mise.toml の PYTHONPATH と同じ設定
-export PYTHONPATH="$PWD/src:$PWD/src/layers/common"
+# mise.toml と同じく .env の PYTHONPATH を優先し、無ければ既定値を使う
+export PYTHONPATH="${PYTHONPATH:-$PWD/src:$PWD/src/layers/common}"
 
 if [ ! -x .venv/bin/pytest ]; then
     echo "❌ .venv/bin/pytest not found. Run: ./scripts/setup.sh"
