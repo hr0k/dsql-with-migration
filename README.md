@@ -81,7 +81,8 @@ mise deploy <your-env-name>
 
 #### GitHub Actions からデプロイする
 
-Actions タブの **Deploy** を手動実行し、環境（dev / stg / prd）を選ぶ。  
+main へマージすると **Deploy** が動き、dev に自動でデプロイされる（DB マイグレーションも流れる）。  
+stg / prd は Actions タブの **Deploy** を手動実行し、環境を選ぶ。  
 AWS へは OIDC で IAM ロールを引き受けて接続する。事前に次を用意する。
 
 1. AWS アカウントに GitHub の OIDC プロバイダ（`token.actions.githubusercontent.com`）を作る

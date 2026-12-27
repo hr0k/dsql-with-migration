@@ -1,7 +1,8 @@
 name: Deploy
 
-# 手動実行で環境を選んでデプロイする。
-# デプロイ時に CFn カスタムリソース経由で DB マイグレーションも実行される。
+# main へのマージで dev に自動デプロイする。stg / prd は手動実行で環境を選ぶ。
+# デプロイ時に CFn カスタムリソース経由で DB マイグレーションも実行される（#5 で Actions での実行に移す予定）。
+# 環境に vars.AWS_ROLE_ARN が未設定の間は、失敗させずにスキップする。
 #
 # 事前準備（環境ごとに GitHub Environments を作る: dev / stg / prd）
 #   vars.AWS_ROLE_ARN : OIDC で引き受ける IAM ロールの ARN
@@ -11,6 +12,8 @@ name: Deploy
 #   prd は Required reviewers を設定して承認制にする
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       environment:
@@ -24,46 +27,65 @@ permissions:
   id-token: write # OIDC
 
 concurrency:
-  group: deploy-${{ inputs.environment }}
+  group: deploy-${{ inputs.environment || 'dev' }}
   cancel-in-progress: false # デプロイ途中で止めない
 
 jobs:
   deploy:
-    name: Deploy (${{ inputs.environment }})
+    name: Deploy (${{ inputs.environment || 'dev' }})
     runs-on: ubuntu-24.04-arm # Lambda が arm64 のため、同じアーキテクチャでビルドする
     timeout-minutes: 45
-    environment: ${{ inputs.environment }}
+    environment: ${{ inputs.environment || 'dev' }}
     env:
       SAM_CLI_TELEMETRY: "0"
+      DEPLOY_ENV: ${{ inputs.environment || 'dev' }}
     steps:
+      # AWS 側の準備（OIDC ロール）が済むまでは、main へのマージで失敗させない
+      - name: Check configuration
+        id: cfg
+        env:
+          ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
+        run: |
+          if [ -z "$ROLE_ARN" ]; then
+            echo "::notice::環境 ${DEPLOY_ENV} に AWS_ROLE_ARN が未設定のため、デプロイをスキップします"
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
       # stg / prd は main からだけデプロイする（Environments の制限と二重で守る）
       - name: Check branch
-        if: inputs.environment != 'dev' && github.ref != 'refs/heads/main'
+        if: env.DEPLOY_ENV != 'dev' && github.ref != 'refs/heads/main'
         run: |
-          echo "::error::${{ inputs.environment }} は main ブランチからのみデプロイできます"
+          echo "::error::${DEPLOY_ENV} は main ブランチからのみデプロイできます"
           exit 1
 
       - uses: actions/checkout@v7
+        if: steps.cfg.outputs.enabled == 'true'
 
       - uses: actions/setup-python@v7
+        if: steps.cfg.outputs.enabled == 'true'
         with:
           python-version: "3.13"
 
       - uses: aws-actions/setup-sam@v3
+        if: steps.cfg.outputs.enabled == 'true'
         with:
           use-installer: true
 
       - uses: aws-actions/configure-aws-credentials@v6
+        if: steps.cfg.outputs.enabled == 'true'
         with:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
-          role-session-name: gha-deploy-${{ inputs.environment }}-${{ github.run_id }}
+          role-session-name: gha-deploy-${{ env.DEPLOY_ENV }}-${{ github.run_id }}
 
       # samconfig/<env>.toml は手元向けに profile を指定しているため、
       # 同じ名前のプロファイルに OIDC で得た一時認証情報を入れる（ランナーは使い捨て）
       - name: Map OIDC credentials to the samconfig profile
+        if: steps.cfg.outputs.enabled == 'true'
         env:
-          ENV_NAME: ${{ inputs.environment }}
+          ENV_NAME: ${{ env.DEPLOY_ENV }}
         run: |
           profile=$(grep -E '^profile' "samconfig/${ENV_NAME}.toml" | sed 's/#.*//' | sed 's/.*= *"\([^"]*\)".*/\1/')
           if [ -z "$profile" ]; then
@@ -76,6 +98,7 @@ jobs:
           aws configure set region "$AWS_REGION" --profile "$profile"
 
       - name: Deploy
+        if: steps.cfg.outputs.enabled == 'true'
         env:
           STACK_NAME: ${{ vars.STACK_NAME }}
-        run: ./scripts/deploy.sh "${{ inputs.environment }}"
+        run: ./scripts/deploy.sh "$DEPLOY_ENV"
