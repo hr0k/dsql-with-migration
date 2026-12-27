@@ -16,8 +16,25 @@ permissions:
   actions: write
 
 jobs:
+  # main 以外（リリースのタグなど）から動かすと、古いコミットを「最新のリリース」として公開してしまうため止める。
+  # 前のリリースへの切り戻しは Release ではなく Deploy をタグで実行する（scripts/rollback.sh）
+  check-ref:
+    name: Check ref
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: main 以外からは動かさない
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          if [ "$REF" != "refs/heads/main" ]; then
+            echo "::error::Release は main からだけ実行できます（${REF}）。前のリリースに戻すときは scripts/rollback.sh（Deploy をタグで実行）を使ってください"
+            exit 1
+          fi
+
   deploy-prd:
     name: Deploy prd
+    needs: [check-ref]
     uses: ./.github/workflows/deploy.yml
     with:
       environment: prd
