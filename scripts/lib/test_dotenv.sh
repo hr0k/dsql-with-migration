@@ -34,10 +34,14 @@ printf '%s\n' \
     'OVERRIDE=from-file' \
     'file=f' \
     '1BAD=x' \
-    'no-equal' > "$tmp"
+    'no-equal' \
+    '_dotenv_no=BASH_VERSINFO[$(printf EXECUTED >&2)0]' \
+    '_dotenv_out=x' \
+    'AFTER_RESERVED=ok' > "$tmp"
 printf 'CRLF=crlf\r\n\r\nLAST=no-newline' >> "$tmp"
 
 export OVERRIDE=from-env
+stderr=$(load_dotenv "$tmp" 2>&1 >/dev/null; true)
 load_dotenv "$tmp" 2>/dev/null
 
 failed=0
@@ -72,6 +76,12 @@ check OVERRIDE from-file
 check file f
 check CRLF crlf
 check LAST no-newline
+# 内部用の _dotenv_* は拒否し、値が評価されない（コマンドが実行されない）こと
+check AFTER_RESERVED ok
+if [[ $stderr == *EXECUTED* ]]; then
+    echo "❌ _dotenv_* の値が評価され、コマンドが実行された"
+    failed=1
+fi
 
 [ "$failed" -eq 0 ] && echo "✅ dotenv tests passed"
 exit "$failed"

@@ -63,6 +63,13 @@ load_dotenv() {
             continue
         fi
 
+        # ローダー内部の変数（_dotenv_*）を上書きさせない。上書きされると行番号の算術展開で
+        # 値が評価され、コマンドが実行されてしまうため
+        if [[ $_dotenv_key == _dotenv_* ]]; then
+            echo "⚠️  $1:${_dotenv_no}: 予約された名前（_dotenv_*）のため読み飛ばします" >&2
+            continue
+        fi
+
         _dotenv_raw=${_dotenv_line#*=}
         _dotenv_value=$(_dotenv_trim "$_dotenv_raw")
         _dotenv_quote=${_dotenv_value:0:1}
