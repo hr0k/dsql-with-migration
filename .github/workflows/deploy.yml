@@ -47,7 +47,7 @@ jobs:
     concurrency:
       group: deploy-${{ inputs.environment || 'dev' }}
       cancel-in-progress: false # デプロイ途中で止めない
-    runs-on: ubuntu-24.04-arm # Lambda が arm64 のため、同じアーキテクチャでビルドする
+    runs-on: ubuntu-26.04-arm # Lambda が arm64 のため、同じアーキテクチャでビルドする
     timeout-minutes: 45
     environment: ${{ inputs.environment || 'dev' }}
     outputs:

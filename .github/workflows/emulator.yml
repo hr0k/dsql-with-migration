@@ -22,12 +22,12 @@ concurrency:
 jobs:
   dsql-migration:
     name: DSQL マイグレーション（AWS Emulator・試験）
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     continue-on-error: true
     env:
       # 版を固定する。配布は LTS/latest しかないため、入れた版がこの版と違えば止める（上げるときはここを変える）
-      AWS_EMULATOR_VERSION: "1.0.1406"
+      AWS_EMULATOR_VERSION: "1.0.1407"
       EMULATOR_PORT: "9297"
       # DSQL クラスタの PostgreSQL 待ち受けはこの範囲から割り当てられる（経路ごとに 1 クラスタ）
       EMULATOR_LISTENER_PORT_RANGE: "9298-9299"

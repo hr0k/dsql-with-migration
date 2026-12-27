@@ -20,7 +20,7 @@ jobs:
   # 前のリリースへの切り戻しは Release ではなく Deploy をタグで実行する（scripts/rollback.sh）
   check-ref:
     name: Check ref
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
       - name: main 以外からは動かさない
@@ -43,7 +43,7 @@ jobs:
     name: Publish release
     needs: [deploy-prd]
     if: needs.deploy-prd.outputs.deployed == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

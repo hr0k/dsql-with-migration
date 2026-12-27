@@ -1,0 +1,6 @@
+# actionlint がまだ知らない GitHub ホストランナーのラベル（Ubuntu 26.04 LTS は正式提供済み）。
+# actionlint が対応したら消してよい
+self-hosted-runner:
+  labels:
+    - ubuntu-26.04
+    - ubuntu-26.04-arm
