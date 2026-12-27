@@ -18,6 +18,7 @@ pyproject.toml の pythonpath には Web API 側（src/functions/api/web-api）�
 """
 
 import importlib
+import logging
 import sys
 from pathlib import Path
 
@@ -27,6 +28,10 @@ MIGRATION_LAMBDA_DIR = Path(__file__).resolve().parents[4] / "src" / "functions"
 
 # Lambda ごとに中身が違う、最上位のモジュール名
 _COLLIDING_TOP_LEVEL_NAMES = ("settings", "app", "modules", "handlers")
+
+
+# crhelper の CfnResource()（handlers.cfn_handlers の読み込み時と呼び出し時）がレベルを書き換えるロガー。"" はルート
+_LOGGERS_CHANGED_BY_CRHELPER = ("", "boto", "boto3", "botocore", "urllib3")
 
 
 def _is_colliding(name: str) -> bool:
@@ -51,6 +56,21 @@ def _isolate_migration_lambda_modules():
         sys.modules.update(saved_modules)
         sys.path[:] = saved_path
         importlib.invalidate_caches()
+
+
+@pytest.fixture(autouse=True)
+def _restore_log_levels():
+    """crhelper が変えたログレベルを戻し、後で実行するテストに影響を残さない
+
+    crhelper はハンドラーを増減しない（レベルを変えるだけ）ので、戻すのはレベルだけ。
+    ルートのハンドラーは pytest がテストの段階ごとに付け外しするので、ここでは触らない。
+    """
+    levels = {name: logging.getLogger(name).level for name in _LOGGERS_CHANGED_BY_CRHELPER}
+    try:
+        yield
+    finally:
+        for name, level in levels.items():
+            logging.getLogger(name).setLevel(level)
 
 
 @pytest.fixture

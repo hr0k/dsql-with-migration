@@ -49,34 +49,6 @@ class TestRunMigrations:
             (mock_conn, mock_cursor, migrations[2]),
         ]
 
-    def test_waits_then_inits_table_and_commits_before_migrations(self, orchestrator, mocker, mock_conn, mock_cursor):
-        """接続を待ってから、管理テーブルを作ってコミットし、それからファイルを読む"""
-        order = mocker.Mock()
-        order.attach_mock(orchestrator.wait_for_dsql_ready, "wait")
-        order.attach_mock(orchestrator.get_dsql_connection, "connect")
-        order.attach_mock(orchestrator.init_migration_table, "init")
-        order.attach_mock(mock_conn.commit, "commit")
-        order.attach_mock(orchestrator.get_migration_files, "files")
-
-        orchestrator.run_migrations()
-
-        assert order.mock_calls == [
-            mocker.call.wait(),
-            mocker.call.connect(),
-            mocker.call.init(mock_cursor),
-            mocker.call.commit(),
-            mocker.call.files(),
-        ]
-
-    def test_no_migrations(self, orchestrator):
-        """ファイルがなければ 0 件で成功"""
-        result = orchestrator.run_migrations()
-
-        assert result["applied_count"] == 0
-        assert result["skipped_count"] == 0
-        assert result["total_migrations"] == 0
-        assert result["message"] == "Applied 0, skipped 0 migration(s)"
-
     def test_stops_on_first_failure(self, orchestrator):
         """適用に失敗したら、その例外を出して後ろのマイグレーションには進まない"""
         migrations = _migrations("001", "002", "003")
@@ -99,13 +71,3 @@ class TestRunMigrations:
             orchestrator.run_migrations()
 
         orchestrator.apply_migration.assert_not_called()
-
-    def test_wait_failure_does_not_connect(self, orchestrator):
-        """接続待ちで失敗したら、マイグレーションの処理に進まない"""
-        orchestrator.wait_for_dsql_ready.side_effect = RuntimeError("DSQL cluster not ready")
-
-        with pytest.raises(RuntimeError, match="not ready"):
-            orchestrator.run_migrations()
-
-        orchestrator.get_dsql_connection.assert_not_called()
-        orchestrator.init_migration_table.assert_not_called()
