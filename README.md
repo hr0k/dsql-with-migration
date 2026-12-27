@@ -84,7 +84,7 @@ mise deploy <your-env-name>
 #### GitHub Actions からデプロイする
 
 main へマージすると CI が走り、同じコミットの lint・テストが通ったときだけ dev に自動でデプロイされる（DB マイグレーションも流れる）。  
-stg / prd は Actions タブの **Deploy** を手動実行し、環境を選ぶ。  
+stg / prd は Actions タブの **Deploy** を手動実行し、環境を選ぶ。どの環境も main からだけデプロイでき、そのコミットの CI が成功している必要がある（未マージの版を共有の DB に入れないため。試すときは個人環境を使う）。  
 AWS へは OIDC で IAM ロールを引き受けて接続する。事前に次を用意する。
 
 1. AWS アカウントに GitHub の OIDC プロバイダ（`token.actions.githubusercontent.com`）を作る
@@ -101,6 +101,7 @@ PR と main への push で次を実行する（AWS 認証は使わない）。
 
 - ruff（lint・format チェック）
 - pytest
+- dsql-lint（マイグレーション SQL が DSQL で通るか。版は固定）
 - `sam validate --lint` と `sam build`
 
 template.yaml 内で DB マイグレーションのタイミングを操作しており、  

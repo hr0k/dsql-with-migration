@@ -7,6 +7,9 @@
 #       ※ .ttc や CFF の .otf は読めない
 # 使い方: DIAGRAM_FONT=/path/to/BIZUDGothic-Regular.ttf ./scripts/render-diagrams.sh
 set -euo pipefail
+shopt -s nullglob
+
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 if ! command -v awsdac >/dev/null 2>&1; then
     echo "Error: awsdac が見つかりません（https://github.com/awslabs/diagram-as-code）" >&2
@@ -26,7 +29,13 @@ font_yaml=${DIAGRAM_FONT//\\/\\\\}
 font_yaml=${font_yaml//\"/\\\"}
 font_sed=$(printf '%s' "$font_yaml" | sed -e 's/[\\&|]/\\&/g')
 
-for src in docs/diagrams/*.yaml; do
+sources=(docs/diagrams/*.yaml)
+if [ "${#sources[@]}" -eq 0 ]; then
+    echo "Error: docs/diagrams/*.yaml がありません" >&2
+    exit 1
+fi
+
+for src in "${sources[@]}"; do
     name=$(basename "$src" .yaml)
     out="docs/pic/architecture-${name}.png"
     sed "s|__FONT__|${font_sed}|g" "$src" > "${tmp_dir}/${name}.yaml"

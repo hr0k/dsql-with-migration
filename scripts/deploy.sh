@@ -30,9 +30,10 @@ echo -e "${BLUE}   Stack: ${STACK_NAME}${NC}"
 # タイムスタンプを生成（毎回変わるのでマイグレーションが必ずトリガーされる）
 readonly DEPLOYMENT_VERSION=$(date +%s)
 
-# CI では対話できないため変更セットの確認を省く（承認は GitHub Environments で行う）
+# GitHub Actions では対話できないため変更セットの確認を省く（承認は GitHub Environments で行う）。
+# 手元のシェルで CI=true が設定されていても確認が飛ばないよう、GITHUB_ACTIONS で判定する
 CONFIRM_ARGS=()
-if [ "${CI:-}" = "true" ]; then
+if [ "${GITHUB_ACTIONS:-}" = "true" ]; then
     CONFIRM_ARGS=(--no-confirm-changeset)
 fi
 
