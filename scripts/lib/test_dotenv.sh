@@ -37,6 +37,9 @@ printf '%s\n' \
     'no-equal' \
     '_dotenv_no=BASH_VERSINFO[$(printf EXECUTED >&2)0]' \
     '_dotenv_out=x' \
+    'OPTIND=BASH_VERSINFO[$(printf EXECUTED >&2)0]' \
+    'RANDOM=BASH_VERSINFO[$(printf EXECUTED >&2)0]' \
+    'LINENO=BASH_VERSINFO[$(printf EXECUTED >&2)0]' \
     'AFTER_RESERVED=ok' > "$tmp"
 printf 'CRLF=crlf\r\n\r\nLAST=no-newline' >> "$tmp"
 
@@ -76,10 +79,10 @@ check OVERRIDE from-file
 check file f
 check CRLF crlf
 check LAST no-newline
-# 内部用の _dotenv_* は拒否し、値が評価されない（コマンドが実行されない）こと
+# 内部用の _dotenv_* と、シェルの特殊変数（OPTIND・RANDOM など）は拒否し、値が評価されない（コマンドが実行されない）こと
 check AFTER_RESERVED ok
 if [[ $stderr == *EXECUTED* ]]; then
-    echo "❌ _dotenv_* の値が評価され、コマンドが実行された"
+    echo "❌ 予約名・特殊変数の値が評価され、コマンドが実行された"
     failed=1
 fi
 

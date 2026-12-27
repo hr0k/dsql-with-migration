@@ -43,6 +43,21 @@ _dotenv_unquote() {
     return 1
 }
 
+# 代入しても値が評価されない普通の変数なら 0 を返す。
+# 未定義、または属性が export（-x）や大文字小文字変換（-l/-u）・trace（-t）だけの変数を普通とみなす。
+# 整数（-i）・配列（-a/-A）・nameref（-n）・読み取り専用（-r）と、属性を持たない動的な特殊変数は拒否する
+_dotenv_is_plain_var() {
+    local decl flags
+    case $1 in
+        LINENO | BASH_ARGV0 | BASH_COMMAND | BASH_SUBSHELL | BASHPID | SRANDOM | EPOCHSECONDS | EPOCHREALTIME | HISTCMD | FUNCNAME | GROUPS | DIRSTACK | COMP_WORDBREAKS)
+            return 1 ;;
+    esac
+    decl=$(declare -p "$1" 2>/dev/null) || return 0
+    flags=${decl#declare -}
+    flags=${flags%% *}
+    [[ $flags != *[iaAnr]* ]]
+}
+
 # 変数名は .env 側のキーと衝突しないよう _dotenv_ を付ける
 load_dotenv() {
     local _dotenv_line _dotenv_key _dotenv_raw _dotenv_value _dotenv_quote _dotenv_no=0
@@ -67,6 +82,13 @@ load_dotenv() {
         # 値が評価され、コマンドが実行されてしまうため
         if [[ $_dotenv_key == _dotenv_* ]]; then
             echo "⚠️  $1:${_dotenv_no}: 予約された名前（_dotenv_*）のため読み飛ばします" >&2
+            continue
+        fi
+
+        # bash の特殊変数（OPTIND・RANDOM など整数属性のもの、配列、nameref、読み取り専用）には代入しない。
+        # 整数属性の変数への代入は値が算術評価され、コマンドが実行され得るため
+        if ! _dotenv_is_plain_var "$_dotenv_key"; then
+            echo "⚠️  $1:${_dotenv_no}: シェルの特殊変数（${_dotenv_key}）のため読み飛ばします" >&2
             continue
         fi
 
