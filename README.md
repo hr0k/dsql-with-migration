@@ -104,6 +104,8 @@ PR と main への push で次を実行する（AWS 認証は使わない）。
 - dsql-lint（マイグレーション SQL が DSQL で通るか。版は固定）
 - `sam validate --lint` と `sam build`
 
+テストの層（単体・静的検査・エミュレーター・デプロイ時・実機）と、それぞれがどこで動くか、E2E の位置づけは [docs/testing.md](./docs/testing.md) を参照。
+
 template.yaml 内で DB マイグレーションのタイミングを操作しており、  
 DependsOn でアプリケーションより前に実行されるようになっている。
 
