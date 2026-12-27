@@ -1,0 +1,32 @@
+# バージョンは厳密に固定し、更新はこの PR で明示的に行う
+version: 2
+updates:
+  # GitHub Actions（コミット SHA で固定。コメントの版も一緒に更新される）
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+
+  # 開発・テスト用の依存（pyproject.toml）
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      python-dev:
+        patterns: ["*"]
+
+  # Lambda の依存（requirements.txt）
+  - package-ecosystem: pip
+    directories:
+      - /src/layers/common
+      - /src/functions/api/web-api
+      - /src/functions/infra/db_migration
+    schedule:
+      interval: weekly
+    groups:
+      python-lambda:
+        patterns: ["*"]

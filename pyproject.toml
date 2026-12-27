@@ -1,7 +1,7 @@
 [project]
 name = "dsql-with-migration"
 version = "0.1.0"
-requires-python = ">=3.13"
+requires-python = "==3.13.*"
 authors = [{name = "hr0k"}]
 
 dependencies = [
@@ -18,18 +18,18 @@ dependencies = [
 [project.optional-dependencies]
 dev = [
     "ruff==0.17.8",  # 版を固定する（新しい版でルールが増えると、変更のないコードでも CI が落ちるため）
-    "mypy>=1.13.0",
-    "pytest>=8.3.0",
-    "pytest-cov>=5.0.0",
-    "pytest-mock>=3.14.0",
+    "mypy==2.5.0",
+    "pytest==9.2.0",
+    "pytest-cov==7.1.0",
+    "pytest-mock==3.17.0",
 ]
 test = [
-    "pytest>=8.3.0",
-    "pytest-cov>=5.0.0",
-    "pytest-mock>=3.14.0",
-    "moto[all]>=5.0.0",
-    "python-dotenv>=1.0.0",
-    "requests>=2.32.0",
+    "pytest==9.2.0",
+    "pytest-cov==7.1.0",
+    "pytest-mock==3.17.0",
+    "moto[all]==5.2.7",
+    "python-dotenv==1.2.5",
+    "requests==2.34.2",
 ]
 
 [tool.ruff]

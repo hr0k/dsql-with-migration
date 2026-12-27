@@ -133,20 +133,21 @@ jobs:
           fi
           echo "enabled=true" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.cfg.outputs.enabled == 'true'
 
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         if: steps.cfg.outputs.enabled == 'true'
         with:
-          python-version: "3.13"
+          python-version: "3.13.18"
 
-      - uses: aws-actions/setup-sam@v3
+      - uses: aws-actions/setup-sam@341eee193f458fa5aae5d52c94b0c5cf3a1c5a52 # v3
         if: steps.cfg.outputs.enabled == 'true'
         with:
           use-installer: true
+          version: "1.176.0"
 
-      - uses: aws-actions/configure-aws-credentials@v6
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         if: steps.cfg.outputs.enabled == 'true'
         with:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
