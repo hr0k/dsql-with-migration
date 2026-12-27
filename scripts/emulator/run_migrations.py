@@ -1,15 +1,16 @@
 """AWS Emulator 上の DSQL クラスタに対して、リポジトリのマイグレーションを実行する試験用ドライバー。
 
 GitHub Actions の試験ジョブ（.github/workflows/emulator.yml）から呼ぶ。アプリのコードは変更せず、
-接続先の切り替えは環境変数で行う（接続はアプリと同じ aurora-dsql-python-connector を通す）。
+接続先の切り替えは環境変数と、このドライバー内の接続関数の差し替えで行う。
 
 - DSQL_CLUSTER_ENDPOINT: エミュレーターが返すクラスタの endpoint（127.0.0.1）
 - PGPORT: エミュレーターがクラスタに割り当てた待ち受けポート（アプリは 5432 前提でポートを渡さないため、
   libpq の環境変数で渡す）
 - PGSSLROOTCERT: エミュレーターの ca.pem（sslmode=require でもルート証明書があれば検証される）
-- PGHOSTADDR: このドライバーが 127.0.0.1 を設定する（エミュレーター限定）。コネクタは ".dsql" を含まない
-  host をクラスタ ID とみなして <host>.dsql.<region>.on.aws に組み立て直すため、libpq の hostaddr で
-  実際の接続先を上書きする（名前解決は行われない）
+
+エミュレーター限定で、アプリが使う aurora-dsql-python-connector の connect を psycopg の直接接続に差し替える。
+コネクタは ".dsql" を含まない host をクラスタ ID とみなして <host>.dsql.<region>.on.aws に組み立て直し、
+その名前で IAM トークンに署名するため、エミュレーター（127.0.0.1）には接続できない。
 
 --client-cursor を付けると、psycopg の ClientCursor（パラメータを SQL に埋め込んで
 simple query protocol で送る）に切り替える。エミュレーターが extended query protocol を
@@ -29,19 +30,22 @@ LAYER_DIR = REPO_ROOT / "src" / "layers" / "common"
 REQUIRED_ENV = ("DSQL_CLUSTER_ENDPOINT", "PGPORT", "PGSSLROOTCERT", "AWS_REGION")
 
 
-def _use_client_cursor() -> None:
-    """コネクタの connect に ClientCursor を差し込む（試験ハーネス限定）
+def _use_emulator_connect(client_cursor: bool) -> None:
+    """コネクタの connect を、エミュレーターへの直接接続に差し替える（試験ハーネス限定）
 
-    コネクタは psycopg.connect を経由せず psycopg.Connection.connect を呼ぶため、コネクタ側を差し替える。
+    引数はアプリ（dsql_client.get_dsql_connection）が渡すものをそのまま使い、host に対して署名した
+    IAM トークンをパスワードにする。ポートとルート証明書は libpq の PGPORT / PGSSLROOTCERT が使われる。
     """
     import aurora_dsql_psycopg  # noqa: PLC0415
+    import boto3  # noqa: PLC0415
     import psycopg  # noqa: PLC0415
 
-    original_connect = aurora_dsql_psycopg.connect
-
-    def connect(*args, **kwargs):
-        kwargs.setdefault("cursor_factory", psycopg.ClientCursor)
-        return original_connect(*args, **kwargs)
+    def connect(*, host, region, token_duration_secs, **kwargs):
+        client = boto3.client("dsql", region_name=region)
+        token = client.generate_db_connect_admin_auth_token(host, region, token_duration_secs)
+        if client_cursor:
+            kwargs["cursor_factory"] = psycopg.ClientCursor
+        return psycopg.connect(host=host, password=token, **kwargs)
 
     aurora_dsql_psycopg.connect = connect
 
@@ -63,11 +67,7 @@ def main() -> int:
     # Lambda と同じ import 解決にする（db_migration 直下の settings / modules と、Layer の dsql）
     sys.path[:0] = [str(MIGRATION_DIR), str(LAYER_DIR)]
 
-    # エミュレーター限定: 接続先をループバックに固定する（理由はモジュールの docstring を参照）
-    os.environ["PGHOSTADDR"] = "127.0.0.1"
-
-    if args.client_cursor:
-        _use_client_cursor()
+    _use_emulator_connect(args.client_cursor)
 
     from modules.orchestrator import run_migrations  # noqa: PLC0415
 
