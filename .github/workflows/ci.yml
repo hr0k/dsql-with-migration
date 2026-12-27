@@ -9,8 +9,10 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
-  # PR は新しい push で古い実行を止める。main は dev へのデプロイを含むので止めない
+  # PR は同じブランチの新しい push で古い実行を止める。
+  # main は実行ごとに別グループにし、テストがデプロイの後ろで待ったり、待機中に取り消されたりしないようにする。
+  # dev へのデプロイの順番は deploy.yml 側のロックと「main の最新か」の確認で守る
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
