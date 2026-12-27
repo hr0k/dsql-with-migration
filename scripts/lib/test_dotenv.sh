@@ -7,7 +7,8 @@ set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/dotenv.sh"
 
 tmp=$(mktemp)
-trap 'rm "$tmp"' EXIT
+shadow=$(mktemp)
+trap 'rm "$tmp" "$shadow"' EXIT
 
 printf '%s\n' \
     '# comment' \
@@ -83,6 +84,17 @@ check LAST no-newline
 check AFTER_RESERVED ok
 if [[ $stderr == *EXECUTED* ]]; then
     echo "❌ 予約名・特殊変数の値が評価され、コマンドが実行された"
+    failed=1
+fi
+
+# 検査用のローカル変数と同じ名前の整数変数があっても、検査が欺かれないこと
+printf '%s\n' \
+    'decl=BASH_VERSINFO[$(printf EXECUTED >&2)0]' \
+    'flags=BASH_VERSINFO[$(printf EXECUTED >&2)0]' > "$shadow"
+# shellcheck disable=SC2034  # 同名の整数変数を用意するためだけに宣言する
+shadow_err=$(declare -i decl=0 flags=0; load_dotenv "$shadow" 2>&1 >/dev/null; true)
+if [[ $shadow_err == *EXECUTED* ]]; then
+    echo "❌ 同名の整数変数で検査が欺かれ、コマンドが実行された"
     failed=1
 fi
 

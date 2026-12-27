@@ -4,41 +4,41 @@
 # 使い方: . scripts/lib/dotenv.sh && load_dotenv .env
 
 _dotenv_trim() {
-    local s=$1
-    s=${s#"${s%%[![:space:]]*}"}
-    s=${s%"${s##*[![:space:]]}"}
-    printf '%s' "$s"
+    local _dotenv_s=$1
+    _dotenv_s=${_dotenv_s#"${_dotenv_s%%[![:space:]]*}"}
+    _dotenv_s=${_dotenv_s%"${_dotenv_s##*[![:space:]]}"}
+    printf '%s' "$_dotenv_s"
 }
 
 # 引用符で始まる値を 1 文字ずつ読み、閉じ引用符までを _dotenv_out に入れる。
 # ダブルクォート内は \" \\ \$ \n \t \r を解釈し（mise と同じ）、それ以外の \x はそのまま残す。
 # シングルクォート内はエスケープなし。閉じ引用符がない場合は 1 を返す（呼び出し側で引用符なしとして扱う）。
 _dotenv_unquote() {
-    local s=$1 q=${1:0:1} i=1 c n
+    local _dotenv_s=$1 _dotenv_q=${1:0:1} _dotenv_i=1 _dotenv_c _dotenv_n
     _dotenv_out=''
-    while (( i < ${#s} )); do
-        c=${s:i:1}
-        if [[ $q == '"' && $c == "\\" ]] && (( i + 1 < ${#s} )); then
-            n=${s:i+1:1}
-            case $n in
-                '"' | "\\" | '$') _dotenv_out+=$n ;;
+    while (( _dotenv_i < ${#_dotenv_s} )); do
+        _dotenv_c=${_dotenv_s:_dotenv_i:1}
+        if [[ $_dotenv_q == '"' && $_dotenv_c == "\\" ]] && (( _dotenv_i + 1 < ${#_dotenv_s} )); then
+            _dotenv_n=${_dotenv_s:_dotenv_i+1:1}
+            case $_dotenv_n in
+                '"' | "\\" | '$') _dotenv_out+=$_dotenv_n ;;
                 n) _dotenv_out+=$'\n' ;;
                 t) _dotenv_out+=$'\t' ;;
                 r) _dotenv_out+=$'\r' ;;
-                *) _dotenv_out+="\\$n" ;;
+                *) _dotenv_out+="\\$_dotenv_n" ;;
             esac
-            i=$((i + 2))
+            _dotenv_i=$((_dotenv_i + 2))
             continue
         fi
-        if [[ $c == "$q" ]]; then
+        if [[ $_dotenv_c == "$_dotenv_q" ]]; then
             # 閉じ引用符の直後に空白なしで続く文字は値の続き（mise と同じ）。空白に続く # 以降はコメント
-            local rest=${s:i+1}
-            rest=${rest%%[[:space:]]#*}
-            _dotenv_out+=$(_dotenv_trim "$rest")
+            local _dotenv_rest=${_dotenv_s:_dotenv_i+1}
+            _dotenv_rest=${_dotenv_rest%%[[:space:]]#*}
+            _dotenv_out+=$(_dotenv_trim "$_dotenv_rest")
             return 0
         fi
-        _dotenv_out+=$c
-        i=$((i + 1))
+        _dotenv_out+=$_dotenv_c
+        _dotenv_i=$((_dotenv_i + 1))
     done
     return 1
 }
@@ -47,15 +47,16 @@ _dotenv_unquote() {
 # 未定義、または属性が export（-x）や大文字小文字変換（-l/-u）・trace（-t）だけの変数を普通とみなす。
 # 整数（-i）・配列（-a/-A）・nameref（-n）・読み取り専用（-r）と、属性を持たない動的な特殊変数は拒否する
 _dotenv_is_plain_var() {
-    local decl flags
+    # 内部変数は _dotenv_* にする（検査対象と同じ名前のローカル変数が、元の変数を隠さないように）
+    local _dotenv_decl _dotenv_flags
     case $1 in
         LINENO | BASH_ARGV0 | BASH_COMMAND | BASH_SUBSHELL | BASHPID | SRANDOM | EPOCHSECONDS | EPOCHREALTIME | HISTCMD | FUNCNAME | GROUPS | DIRSTACK | COMP_WORDBREAKS)
             return 1 ;;
     esac
-    decl=$(declare -p "$1" 2>/dev/null) || return 0
-    flags=${decl#declare -}
-    flags=${flags%% *}
-    [[ $flags != *[iaAnr]* ]]
+    _dotenv_decl=$(declare -p "$1" 2>/dev/null) || return 0
+    _dotenv_flags=${_dotenv_decl#declare -}
+    _dotenv_flags=${_dotenv_flags%% *}
+    [[ $_dotenv_flags != *[iaAnr]* ]]
 }
 
 # 変数名は .env 側のキーと衝突しないよう _dotenv_ を付ける
