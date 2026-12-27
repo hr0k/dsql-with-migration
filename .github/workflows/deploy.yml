@@ -44,13 +44,26 @@ jobs:
       DEPLOY_ENV: ${{ inputs.environment || 'dev' }}
     steps:
       # AWS 側の準備（OIDC ロール）が済むまでは、main へのマージ（CI からの自動実行）で失敗させない。
-      # 手動実行で未設定なら、何もデプロイしていないのに成功と表示されないようエラーにする
+      # 手動実行で未設定なら、何もデプロイしていないのに成功と表示されないようエラーにする。
+      # 自動実行は、デプロイのロック（concurrency）を取った時点で main の最新コミットと一致するかを確かめ、
+      # 古ければスキップする。マイグレーションは前方のみなので、古いアプリで上書きすると DB だけ新しいまま残るため
       - name: Check configuration
         id: cfg
         env:
           ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
           EVENT_NAME: ${{ github.event_name }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
         run: |
+          if [ "$EVENT_NAME" != "workflow_dispatch" ]; then
+            latest=$(gh api "repos/${REPO}/commits/main" --jq .sha)
+            if [ "$latest" != "$SHA" ]; then
+              echo "::notice::main の最新（${latest:0:7}）ではないコミット（${SHA:0:7}）のため、自動デプロイをスキップします"
+              echo "enabled=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
           if [ -z "$ROLE_ARN" ]; then
             if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
               echo "::error::環境 ${DEPLOY_ENV} に AWS_ROLE_ARN が未設定です"
