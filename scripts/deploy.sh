@@ -14,7 +14,8 @@ fi
 
 readonly ENV=$1
 readonly DIRNAME=$(basename "$(pwd)")
-readonly STACK_NAME="${ENV}-${DIRNAME}"
+# STACK_NAME を渡すとそれを使う（Actions とローカルで同じスタックを指すため）
+readonly STACK_NAME="${STACK_NAME:-${ENV}-${DIRNAME}}"
 readonly CONFIG_FILE="samconfig/${ENV}.toml"
 
 if [ ! -f "$CONFIG_FILE" ]; then
@@ -29,8 +30,15 @@ echo -e "${BLUE}   Stack: ${STACK_NAME}${NC}"
 # タイムスタンプを生成（毎回変わるのでマイグレーションが必ずトリガーされる）
 readonly DEPLOYMENT_VERSION=$(date +%s)
 
+# CI では対話できないため変更セットの確認を省く（承認は GitHub Environments で行う）
+CONFIRM_ARGS=()
+if [ "${CI:-}" = "true" ]; then
+    CONFIRM_ARGS=(--no-confirm-changeset)
+fi
+
 sam build
 sam deploy --config-file "$CONFIG_FILE" --stack-name "$STACK_NAME" \
-    --parameter-overrides "Environment=$ENV DeploymentVersion=$DEPLOYMENT_VERSION"
+    --parameter-overrides "Environment=$ENV DeploymentVersion=$DEPLOYMENT_VERSION" \
+    ${CONFIRM_ARGS[@]+"${CONFIRM_ARGS[@]}"}  # 空配列でも bash 3.2 の set -u で落ちない書き方
 
 echo -e "${GREEN}✅ Deployed: ${STACK_NAME}${NC}"

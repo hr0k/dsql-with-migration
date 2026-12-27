@@ -6,6 +6,8 @@ name: Deploy
 # 事前準備（環境ごとに GitHub Environments を作る: dev / stg / prd）
 #   vars.AWS_ROLE_ARN : OIDC で引き受ける IAM ロールの ARN
 #   vars.AWS_REGION   : デプロイ先リージョン（例: ap-northeast-1）
+#   vars.STACK_NAME   : 任意。既存スタック名がディレクトリ名と異なる場合に指定
+#   stg / prd は Deployment branches を main に限定する
 #   prd は Required reviewers を設定して承認制にする
 
 on:
@@ -34,6 +36,13 @@ jobs:
     env:
       SAM_CLI_TELEMETRY: "0"
     steps:
+      # stg / prd は main からだけデプロイする（Environments の制限と二重で守る）
+      - name: Check branch
+        if: inputs.environment != 'dev' && github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::${{ inputs.environment }} は main ブランチからのみデプロイできます"
+          exit 1
+
       - uses: actions/checkout@v7
 
       - uses: actions/setup-python@v7
@@ -67,4 +76,6 @@ jobs:
           aws configure set region "$AWS_REGION" --profile "$profile"
 
       - name: Deploy
+        env:
+          STACK_NAME: ${{ vars.STACK_NAME }}
         run: ./scripts/deploy.sh "${{ inputs.environment }}"

@@ -87,7 +87,10 @@ AWS へは OIDC で IAM ロールを引き受けて接続する。事前に次�
 1. AWS アカウントに GitHub の OIDC プロバイダ（`token.actions.githubusercontent.com`）を作る
 2. デプロイ用 IAM ロールを作り、信頼ポリシーで本リポジトリの環境に限定する（`sub` が `repo:<owner>/<repo>:environment:<env>`）
 3. GitHub の Settings → Environments に dev / stg / prd を作り、Variables に `AWS_ROLE_ARN` と `AWS_REGION` を入れる
-4. prd には Required reviewers を設定し、承認してから動くようにする
+   - 既存スタックの名前がリポジトリ名から作られる名前（`<env>-dsql-with-migration`）と違う場合は `STACK_NAME` も入れる
+4. stg / prd の Deployment branches and tags を `main` だけに制限する
+   - 信頼ポリシーの `sub` は環境までしか絞れないため、ブランチの制限は GitHub 側で行う（ワークフローでも main 以外は止める）
+5. prd には Required reviewers を設定し、承認してから動くようにする
 
 #### CI
 
