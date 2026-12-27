@@ -23,6 +23,14 @@ printf '%s\n' \
     'EMPTY= # comment' \
     'CMD=$(whoami) `id` $HOME' \
     'EQ=a=b' \
+    'ESC_QUOTE="a\"b" # comment' \
+    'ESC_BS="a\\b"' \
+    'ESC_NL="a\nb"' \
+    'ESC_DOLLAR="a\$b"' \
+    'ESC_OTHER="a\qb"' \
+    "SQ_NO_ESC='a\\\"b'" \
+    'EMPTY_QUOTED=""' \
+    'AFTER_QUOTE="x"#c' \
     'OVERRIDE=from-file' \
     'file=f' \
     '1BAD=x' \
@@ -51,6 +59,15 @@ check QUOTED 'q # in'
 check EMPTY ''
 check CMD '$(whoami) `id` $HOME'
 check EQ 'a=b'
+# 以下は mise の解釈と同じ結果になることを確かめたもの
+check ESC_QUOTE 'a"b'
+check ESC_BS 'a\b'
+check ESC_NL $'a\nb'
+check ESC_DOLLAR 'a$b'
+check ESC_OTHER 'a\qb'
+check SQ_NO_ESC 'a\"b'
+check EMPTY_QUOTED ''
+check AFTER_QUOTE 'x#c'
 check OVERRIDE from-file
 check file f
 check CRLF crlf

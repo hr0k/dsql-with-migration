@@ -10,9 +10,42 @@ _dotenv_trim() {
     printf '%s' "$s"
 }
 
+# 引用符で始まる値を 1 文字ずつ読み、閉じ引用符までを _dotenv_out に入れる。
+# ダブルクォート内は \" \\ \$ \n \t \r を解釈し（mise と同じ）、それ以外の \x はそのまま残す。
+# シングルクォート内はエスケープなし。閉じ引用符がない場合は 1 を返す（呼び出し側で引用符なしとして扱う）。
+_dotenv_unquote() {
+    local s=$1 q=${1:0:1} i=1 c n
+    _dotenv_out=''
+    while (( i < ${#s} )); do
+        c=${s:i:1}
+        if [[ $q == '"' && $c == "\\" ]] && (( i + 1 < ${#s} )); then
+            n=${s:i+1:1}
+            case $n in
+                '"' | "\\" | '$') _dotenv_out+=$n ;;
+                n) _dotenv_out+=$'\n' ;;
+                t) _dotenv_out+=$'\t' ;;
+                r) _dotenv_out+=$'\r' ;;
+                *) _dotenv_out+="\\$n" ;;
+            esac
+            i=$((i + 2))
+            continue
+        fi
+        if [[ $c == "$q" ]]; then
+            # 閉じ引用符の直後に空白なしで続く文字は値の続き（mise と同じ）。空白に続く # 以降はコメント
+            local rest=${s:i+1}
+            rest=${rest%%[[:space:]]#*}
+            _dotenv_out+=$(_dotenv_trim "$rest")
+            return 0
+        fi
+        _dotenv_out+=$c
+        i=$((i + 1))
+    done
+    return 1
+}
+
 # 変数名は .env 側のキーと衝突しないよう _dotenv_ を付ける
 load_dotenv() {
-    local _dotenv_line _dotenv_key _dotenv_raw _dotenv_value _dotenv_quote _dotenv_rest _dotenv_no=0
+    local _dotenv_line _dotenv_key _dotenv_raw _dotenv_value _dotenv_quote _dotenv_no=0
 
     while IFS= read -r _dotenv_line || [ -n "$_dotenv_line" ]; do
         _dotenv_no=$((_dotenv_no + 1))
@@ -34,14 +67,9 @@ load_dotenv() {
         _dotenv_value=$(_dotenv_trim "$_dotenv_raw")
         _dotenv_quote=${_dotenv_value:0:1}
 
-        if [[ $_dotenv_quote == [\"\'] && ${_dotenv_value:1} == *"$_dotenv_quote"* ]]; then
-            _dotenv_rest=${_dotenv_value:1}
-            if [[ ${_dotenv_rest#*"$_dotenv_quote"} =~ ^([[:space:]]+#.*)?$ ]]; then
-                # "値" または "値" # コメント
-                _dotenv_value=${_dotenv_rest%%"$_dotenv_quote"*}
-            elif [[ $_dotenv_value == *"$_dotenv_quote" ]]; then
-                _dotenv_value=${_dotenv_rest%"$_dotenv_quote"}
-            fi
+        if [[ $_dotenv_quote == [\"\'] ]] && _dotenv_unquote "$_dotenv_value"; then
+            # "値" / '値'、および後ろに続く # コメント
+            _dotenv_value=$_dotenv_out
         elif [[ $_dotenv_raw =~ ^[[:space:]]+# ]]; then
             _dotenv_value=''
         else
