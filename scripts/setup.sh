@@ -21,6 +21,17 @@ if [ -z "$PYTHON" ] || ! "$PYTHON" -c 'import sys; sys.exit(sys.version_info < (
     exit 1
 fi
 
+# venv の python を指していても、venv の外にある元の実行ファイルに置き換える。
+# .venv を消したあとに、消した python で venv を作ろうとして失敗しないようにするため
+PYTHON=$("$PYTHON" -c 'import os, sys; print(os.path.realpath(getattr(sys, "_base_executable", sys.executable)))')
+case "$PYTHON" in
+    "$PWD/.venv/"*)
+        echo "❌ .venv の外にある Python が見つかりません（PYTHON で指定してください）"
+        exit 1
+        ;;
+esac
+echo "Using Python: $PYTHON"
+
 # venvディレクトリが既にあれば削除
 if [ -d ".venv" ]; then
     echo "Removing existing .venv..."
