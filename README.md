@@ -153,7 +153,11 @@ mise local-db-down
 
 ## 開発コマンド
 
-各タスクは `mise <task>` でも `./scripts/<task>.sh` でも実行できる（引数は同じ）。  
+各タスクは `mise <task>` でも `./scripts/<task>.sh` でも実行できる（引数は同じ）。
+
+- `deploy.sh` / `sync.sh` はリポジトリのルートで実行する（スタック名にディレクトリ名を使うため）
+- スクリプトを直接実行したときの `.env` の読み込みは、mise と違い `$VAR` を展開しない
+- `.env` に `STACK_NAME` は書かない（環境ごとに違うため）  
 mise を使わない場合は Python 3.13 などの必要なツールを自分で用意する。  
 `sync` は `./scripts/sync.sh <env> --watch` が `mise sync <env>` に相当する。
 

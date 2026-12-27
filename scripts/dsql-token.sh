@@ -9,12 +9,17 @@ if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
     exit 0
 fi
 
-# mise と同じく .env があれば読み込む
-if [ -f .env ]; then
-    # shellcheck source=scripts/lib/dotenv.sh
-    . scripts/lib/dotenv.sh
-    load_dotenv .env
+# STACK_NAME は環境（dev / stg / prd）ごとに違うので、環境で共通の .env には書かせない。
+# 書かれていると、別の環境のスタックへ接続・マイグレーションしてしまうため
+if [ -f .env ] && grep -qE '^[[:space:]]*(export[[:space:]]+)?STACK_NAME[[:space:]]*=' .env; then
+    echo "❌ .env に STACK_NAME は書かないでください（環境ごとに違うため）。必要なら実行時に STACK_NAME=... を付けてください"
+    exit 1
 fi
+
+# mise と同じく .env があれば読み込む（mise から呼ばれたときは mise が読み込み済み）
+# shellcheck source=scripts/lib/dotenv.sh
+. scripts/lib/dotenv.sh
+load_repo_dotenv
 
 if [ $# -eq 0 ]; then
     echo "❌ Environment name required"

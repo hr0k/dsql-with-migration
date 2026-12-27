@@ -1,7 +1,7 @@
 # shellcheck shell=bash
-# .env を mise に近い形で読み込む。source せず、値は評価しない（$VAR や $(...) は文字列のまま）。
-# 複数行の値には対応しない。
-# 使い方: . scripts/lib/dotenv.sh && load_dotenv .env
+# .env を mise に近い形で読み込む。source せず、値は評価しない（$VAR や $(...) は文字列のまま。mise と違い展開しない）。
+# 引用符で囲んだ値は複数行にできる。
+# 使い方: . scripts/lib/dotenv.sh && load_repo_dotenv   （リポジトリのルートで）
 
 _dotenv_trim() {
     local _dotenv_s=$1
@@ -60,8 +60,20 @@ _dotenv_is_plain_var() {
 }
 
 # 変数名は .env 側のキーと衝突しないよう _dotenv_ を付ける
+# リポジトリの .env を読む。mise のタスクから呼ばれたときは、mise が .env を読み込み済み
+# （$VAR の展開にも対応）なので読み直さない。読み直すと mise の結果を上書きして壊すため
+load_repo_dotenv() {
+    if [ -n "${MISE_TASK_NAME:-}" ]; then
+        return 0
+    fi
+    if [ -f .env ]; then
+        load_dotenv .env
+    fi
+    return 0
+}
+
 load_dotenv() {
-    local _dotenv_line _dotenv_key _dotenv_raw _dotenv_value _dotenv_quote _dotenv_no=0
+    local _dotenv_line _dotenv_key _dotenv_raw _dotenv_value _dotenv_quote _dotenv_next _dotenv_no=0
 
     while IFS= read -r _dotenv_line || [ -n "$_dotenv_line" ]; do
         _dotenv_no=$((_dotenv_no + 1))
@@ -97,8 +109,22 @@ load_dotenv() {
         _dotenv_value=$(_dotenv_trim "$_dotenv_raw")
         _dotenv_quote=${_dotenv_value:0:1}
 
-        if [[ $_dotenv_quote == [\"\'] ]] && _dotenv_unquote "$_dotenv_value"; then
-            # "値" / '値'、および後ろに続く # コメント
+        if [[ $_dotenv_quote == [\"\'] ]]; then
+            # "値" / '値'、および後ろに続く # コメント。閉じ引用符まで次の行を足していく（複数行の値）
+            while ! _dotenv_unquote "$_dotenv_value"; do
+                if ! IFS= read -r _dotenv_next && [ -z "$_dotenv_next" ]; then
+                    _dotenv_value=''
+                    break
+                fi
+                _dotenv_no=$((_dotenv_no + 1))
+                _dotenv_value+=$'\n'"${_dotenv_next%$'\r'}"
+                _dotenv_next=''
+            done
+            if [ -z "$_dotenv_value" ]; then
+                # 閉じ引用符がないまま終わった。途中の行を別の変数として読まないよう、この値ごと捨てる
+                echo "⚠️  $1: ${_dotenv_key} の引用符が閉じていないため読み飛ばします" >&2
+                continue
+            fi
             _dotenv_value=$_dotenv_out
         elif [[ $_dotenv_raw =~ ^[[:space:]]+# ]]; then
             _dotenv_value=''

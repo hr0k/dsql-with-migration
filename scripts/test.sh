@@ -9,14 +9,14 @@ if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
     exit 0
 fi
 
-# mise と同じく .env があれば読み込む
-# 呼び出し元のシェルの PYTHONPATH は mise と同様に引き継がない
-unset PYTHONPATH
-if [ -f .env ]; then
-    # shellcheck source=scripts/lib/dotenv.sh
-    . scripts/lib/dotenv.sh
-    load_dotenv .env
+# mise と同じく .env があれば読み込む（mise から呼ばれたときは mise が読み込み済み）
+# shellcheck source=scripts/lib/dotenv.sh
+. scripts/lib/dotenv.sh
+if [ -z "${MISE_TASK_NAME:-}" ]; then
+    # 呼び出し元のシェルの PYTHONPATH は mise と同様に引き継がない（mise から呼ばれたときは mise の値を使う）
+    unset PYTHONPATH
 fi
+load_repo_dotenv
 
 # mise.toml と同じく .env の PYTHONPATH を優先し、無ければ既定値を使う
 export PYTHONPATH="${PYTHONPATH:-$PWD/src:$PWD/src/layers/common}"
