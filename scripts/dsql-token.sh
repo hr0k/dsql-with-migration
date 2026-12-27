@@ -25,7 +25,8 @@ fi
 
 ENV=$1
 DIRNAME=$(basename "$(pwd)")
-STACK_NAME="${ENV}-${DIRNAME}"
+# STACK_NAME を渡すとそれを使う（deploy.sh と同じ。Actions とローカルで同じスタックを指すため）
+STACK_NAME="${STACK_NAME:-${ENV}-${DIRNAME}}"
 CONFIG_FILE="samconfig/${ENV}.toml"
 
 if [ ! -f "$CONFIG_FILE" ]; then
