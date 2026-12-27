@@ -5,7 +5,7 @@ IAM 認証トークンは接続ごとにコネクタが生成するため、自�
 コネクタの OCC リトライは接続プール経由のときだけで、connect() 単体ではリトライしないため、tenacity で行う。
 """
 
-import aurora_dsql_psycopg as dsql
+import aurora_dsql_psycopg as dsql_connector
 import psycopg
 from aws_lambda_powertools import Logger
 from tenacity import (
@@ -58,7 +58,7 @@ def is_retryable_error(error: BaseException) -> bool:
     """
     if isinstance(error, psycopg.OperationalError):
         return True
-    return isinstance(error, Exception) and dsql.is_occ_error(error)
+    return isinstance(error, Exception) and dsql_connector.is_occ_error(error)
 
 
 def get_dsql_connection():
@@ -75,7 +75,7 @@ def get_dsql_connection():
     host = endpoint.split(":")[0] if ":" in endpoint else endpoint
 
     try:
-        return dsql.connect(
+        return dsql_connector.connect(
             host=host,
             region=env.AWS_REGION,
             dbname=const.DB_NAME,

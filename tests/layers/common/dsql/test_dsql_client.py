@@ -51,7 +51,7 @@ class TestGetDsqlConnection:
         # Arrange
         _patch_settings(mocker, mock_env, mock_const)
         mock_conn = mocker.MagicMock()
-        mock_connect = mocker.patch("dsql.dsql_client.dsql.connect", return_value=mock_conn)
+        mock_connect = mocker.patch("dsql.dsql_client.dsql_connector.connect", return_value=mock_conn)
 
         # Act
         from dsql.dsql_client import get_dsql_connection
@@ -74,7 +74,7 @@ class TestGetDsqlConnection:
         """Test connection handles endpoint with port correctly"""
         # Arrange
         _patch_settings(mocker, mock_env, mock_const, endpoint="test-cluster.dsql.us-east-1.on.aws:5432")
-        mock_connect = mocker.patch("dsql.dsql_client.dsql.connect", return_value=mocker.MagicMock())
+        mock_connect = mocker.patch("dsql.dsql_client.dsql_connector.connect", return_value=mocker.MagicMock())
 
         # Act
         from dsql.dsql_client import get_dsql_connection
@@ -89,7 +89,7 @@ class TestGetDsqlConnection:
         # Arrange
         _patch_settings(mocker, mock_env, mock_const)
         mocker.patch(
-            "dsql.dsql_client.dsql.connect",
+            "dsql.dsql_client.dsql_connector.connect",
             side_effect=psycopg.OperationalError("connection failed: password=secret-token host=x"),
         )
 
@@ -107,7 +107,7 @@ class TestGetDsqlConnection:
         # Arrange
         _patch_settings(mocker, mock_env, mock_const)
         error = ValueError("Missing required parameters: region")
-        mocker.patch("dsql.dsql_client.dsql.connect", side_effect=error)
+        mocker.patch("dsql.dsql_client.dsql_connector.connect", side_effect=error)
 
         # Act & Assert
         from dsql.dsql_client import get_dsql_connection
