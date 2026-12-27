@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
+    echo "Usage: ./scripts/local-db-migrate.sh <file>"
+    echo "ローカル PostgreSQL で指定のマイグレーションを実行する"
+    exit 0
+fi
+
+MIGRATION_FILE=${1:-}
+
+if [ -z "$MIGRATION_FILE" ]; then
+    echo "❌ Migration file required"
+    echo "Usage: ./scripts/local-db-migrate.sh <file>"
+    echo "Available: $(ls -1 src/functions/infra/db_migration/migrations/*.sql 2>/dev/null | xargs -n 1 basename | tr '\n' ' ')"
+    exit 1
+fi
+
+MIGRATION_PATH="src/functions/infra/db_migration/migrations/${MIGRATION_FILE}"
+if [ ! -f "$MIGRATION_PATH" ]; then
+    echo "❌ Error: Migration file not found: $MIGRATION_PATH"
+    exit 1
+fi
+
+echo "🔧 Running migration: $MIGRATION_FILE"
+docker compose exec -T postgres psql -U postgres -d dsql_local -f "/docker-entrypoint-initdb.d/$MIGRATION_FILE"
+echo "✅ Migration completed"

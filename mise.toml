@@ -20,33 +20,7 @@ run = '''
 #!/usr/bin/env bash
 set -euo pipefail
 
-echo "📦 Setting up development environment..."
-
-# venvディレクトリが既にあれば削除
-if [ -d ".venv" ]; then
-    echo "Removing existing .venv..."
-    rm -rf .venv
-fi
-
-# 仮想環境を作成
-echo "Creating virtual environment..."
-python -m venv .venv
-
-# 仮想環境をアクティベート
-source .venv/bin/activate
-
-# pipをアップグレード
-echo "Upgrading pip..."
-pip install --upgrade pip
-
-# 開発依存関係をインストール
-echo "Installing development dependencies..."
-pip install -e ".[dev,test]"
-
-echo "✅ Development environment setup complete!"
-echo ""
-echo "To activate the virtual environment, run:"
-echo "  source .venv/bin/activate"
+./scripts/setup.sh "$@"
 '''
 
 # テストタスク
@@ -56,10 +30,7 @@ run = '''
 #!/usr/bin/env bash
 set -euo pipefail
 
-echo "🧪 Running tests with coverage..."
-.venv/bin/pytest --cov=src --cov-report=html --cov-report=term "$@"
-echo ""
-echo "Coverage report: htmlcov/index.html"
+./scripts/test.sh "$@"
 '''
 
 # デプロイタスク
@@ -87,85 +58,7 @@ run = '''
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [ $# -eq 0 ]; then
-    echo "❌ Environment name required"
-    echo "Usage: mise run dsql-token <env>"
-    echo "Available: $(ls -1 samconfig/*.toml 2>/dev/null | xargs -n 1 basename | sed 's/.toml$//' | tr '\n' ' ')"
-    exit 1
-fi
-
-ENV=$1
-DIRNAME=$(basename "$(pwd)")
-STACK_NAME="${ENV}-${DIRNAME}"
-CONFIG_FILE="samconfig/${ENV}.toml"
-
-if [ ! -f "$CONFIG_FILE" ]; then
-    echo "❌ Config file not found: ${CONFIG_FILE}"
-    exit 1
-fi
-
-# Get AWS profile from config file
-AWS_PROFILE=$(grep -E "^profile" "$CONFIG_FILE" | sed 's/#.*//' | sed 's/.*= *"\([^"]*\)".*/\1/')
-
-if [ -z "$AWS_PROFILE" ]; then
-    echo "❌ Error: Could not find AWS profile in ${CONFIG_FILE}"
-    exit 1
-fi
-
-echo "🔍 Retrieving DSQL cluster endpoint from stack: ${STACK_NAME}"
-echo "   Using AWS profile: ${AWS_PROFILE}"
-echo ""
-
-# Get DSQL endpoint from CloudFormation outputs
-DSQL_ENDPOINT=$(aws cloudformation describe-stacks \
-    --stack-name "$STACK_NAME" \
-    --profile "$AWS_PROFILE" \
-    --query "Stacks[0].Outputs[?OutputKey=='DSQLClusterEndpoint'].OutputValue" \
-    --output text 2>/dev/null)
-
-if [ -z "$DSQL_ENDPOINT" ] || [ "$DSQL_ENDPOINT" == "None" ]; then
-    echo "❌ DSQL endpoint not found. Deploy stack first: mise run deploy ${ENV}"
-    exit 1
-fi
-
-# Get AWS region from stack (extract from StackId ARN)
-AWS_REGION=$(aws cloudformation describe-stacks \
-    --stack-name "$STACK_NAME" \
-    --profile "$AWS_PROFILE" \
-    --query "Stacks[0].StackId" \
-    --output text 2>/dev/null | cut -d: -f4)
-
-echo "✅ Found DSQL cluster:"
-echo "   Endpoint: ${DSQL_ENDPOINT}"
-echo "   Region: ${AWS_REGION}"
-echo ""
-
-# Generate authentication token
-echo "🔑 Generating authentication token (expires in 3600 seconds)..."
-TOKEN=$(aws dsql generate-db-connect-admin-auth-token \
-    --region "$AWS_REGION" \
-    --hostname "$DSQL_ENDPOINT" \
-    --expires-in 3600 \
-    --profile "$AWS_PROFILE")
-
-# Copy token to clipboard (macOS)
-if command -v pbcopy &> /dev/null; then
-    echo "${TOKEN}" | pbcopy
-    echo "📋 Token copied to clipboard!"
-fi
-
-echo ""
-echo "✅ DBeaver Connection Settings:"
-echo "  Host:     ${DSQL_ENDPOINT}"
-echo "  Port:     5432"
-echo "  Database: postgres"
-echo "  Username: admin"
-echo "  Password: <use token below>"
-echo ""
-echo "🔑 Auth Token (expires in 1 hour):"
-echo "${TOKEN}"
-echo ""
-echo "⚠️  Run 'mise run dsql-token ${ENV}' again when token expires"
+./scripts/dsql-token.sh "$@"
 '''
 
 [tasks.dsql-migrate]
@@ -174,51 +67,7 @@ run = '''
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [ $# -eq 0 ]; then
-    echo "❌ Environment name required"
-    echo "Usage: mise run dsql-migrate <env>"
-    echo "Available: $(ls -1 samconfig/*.toml 2>/dev/null | xargs -n 1 basename | sed 's/.toml$//' | tr '\n' ' ')"
-    exit 1
-fi
-
-ENV=$1
-DIRNAME=$(basename "$(pwd)")
-STACK_NAME="${ENV}-${DIRNAME}"
-CONFIG_FILE="samconfig/${ENV}.toml"
-
-if [ ! -f "$CONFIG_FILE" ]; then
-    echo "❌ Config file not found: ${CONFIG_FILE}"
-    exit 1
-fi
-
-# Get AWS profile from config file
-AWS_PROFILE=$(grep -E "^profile" "$CONFIG_FILE" | sed 's/#.*//' | sed 's/.*= *"\([^"]*\)".*/\1/')
-
-if [ -z "$AWS_PROFILE" ]; then
-    echo "❌ Error: Could not find AWS profile in ${CONFIG_FILE}"
-    exit 1
-fi
-
-# Lambda function name is fixed in template.yaml
-FUNCTION_NAME="${STACK_NAME}-DBMigrationFunction"
-
-echo "🔍 DB Migration Function: ${FUNCTION_NAME}"
-echo "   Using AWS profile: ${AWS_PROFILE}"
-echo ""
-
-# Invoke Lambda function
-echo "🔧 Running database migration..."
-echo ""
-
-aws lambda invoke \
-    --function-name "$FUNCTION_NAME" \
-    --profile "$AWS_PROFILE" \
-    --payload '{}' \
-    --cli-binary-format raw-in-base64-out \
-    /dev/stdout | jq .
-
-echo ""
-echo "✅ Migration completed!"
+./scripts/dsql-migrate.sh "$@"
 '''
 
 [tasks.local-db-up]
@@ -227,13 +76,7 @@ run = '''
 #!/usr/bin/env bash
 set -euo pipefail
 
-echo "🚀 Starting local PostgreSQL..."
-docker compose up -d postgres
-sleep 3
-
-echo "✅ PostgreSQL is running on localhost:5432"
-echo "   Database: dsql_local"
-echo "   User/Password: postgres/postgres"
+./scripts/local-db-up.sh "$@"
 '''
 
 [tasks.local-db-down]
@@ -242,9 +85,7 @@ run = '''
 #!/usr/bin/env bash
 set -euo pipefail
 
-echo "🛑 Stopping local PostgreSQL..."
-docker compose down
-echo "✅ PostgreSQL stopped"
+./scripts/local-db-down.sh "$@"
 '''
 
 [tasks.local-db-migrate]
@@ -253,24 +94,7 @@ run = '''
 #!/usr/bin/env bash
 set -euo pipefail
 
-MIGRATION_FILE=${1:-}
-
-if [ -z "$MIGRATION_FILE" ]; then
-    echo "❌ Migration file required"
-    echo "Usage: mise run local-db-migrate <file>"
-    echo "Available: $(ls -1 src/functions/infra/db_migration/migrations/*.sql 2>/dev/null | xargs -n 1 basename | tr '\n' ' ')"
-    exit 1
-fi
-
-MIGRATION_PATH="src/functions/infra/db_migration/migrations/${MIGRATION_FILE}"
-if [ ! -f "$MIGRATION_PATH" ]; then
-    echo "❌ Error: Migration file not found: $MIGRATION_PATH"
-    exit 1
-fi
-
-echo "🔧 Running migration: $MIGRATION_FILE"
-docker compose exec -T postgres psql -U postgres -d dsql_local -f /docker-entrypoint-initdb.d/$MIGRATION_FILE
-echo "✅ Migration completed"
+./scripts/local-db-migrate.sh "$@"
 '''
 
 [tasks.local-db-migrate-all]
@@ -279,49 +103,7 @@ run = '''
 #!/usr/bin/env bash
 set -euo pipefail
 
-MIGRATION_DIR="src/functions/infra/db_migration/migrations"
-
-# Check if PostgreSQL is running
-if ! docker compose ps postgres | grep -q "Up"; then
-    echo "❌ Error: PostgreSQL is not running"
-    echo "Run: mise run local-db-up"
-    exit 1
-fi
-
-echo "🔧 Running all migrations in order..."
-echo ""
-
-# Get all .sql files and sort them
-MIGRATIONS=$(ls -1 "$MIGRATION_DIR"/*.sql 2>/dev/null | sort)
-
-if [ -z "$MIGRATIONS" ]; then
-    echo "❌ No migration files found in $MIGRATION_DIR"
-    exit 1
-fi
-
-# Count total migrations
-TOTAL=$(echo "$MIGRATIONS" | wc -l | tr -d ' ')
-CURRENT=0
-
-# Run each migration in order
-for MIGRATION_PATH in $MIGRATIONS; do
-    CURRENT=$((CURRENT + 1))
-    MIGRATION_FILE=$(basename "$MIGRATION_PATH")
-
-    echo "[$CURRENT/$TOTAL] Running: $MIGRATION_FILE"
-
-    OUTPUT=$(docker compose exec -T postgres psql -U postgres -d dsql_local -f /docker-entrypoint-initdb.d/$MIGRATION_FILE 2>&1)
-    if echo "$OUTPUT" | grep -q "ERROR"; then
-        echo "❌ Migration failed: $MIGRATION_FILE"
-        echo "$OUTPUT"
-        exit 1
-    fi
-
-    echo "✅ Completed: $MIGRATION_FILE"
-    echo ""
-done
-
-echo "✅ All $TOTAL migrations completed successfully!"
+./scripts/local-db-migrate-all.sh "$@"
 '''
 
 # クリーンアップタスク
@@ -331,32 +113,14 @@ run = '''
 #!/usr/bin/env bash
 set -euo pipefail
 
-echo "🧹 Cleaning build artifacts..."
-
-rm -rf .aws-sam/
-rm -rf .pytest_cache/
-rm -rf .ruff_cache/
-rm -rf .mypy_cache/
-rm -rf htmlcov/
-rm -rf dist/
-rm -rf build/
-rm -rf *.egg-info
-
-find . -type d -name __pycache__ -exec rm -rf {} + 2>/dev/null || true
-find . -type f -name "*.pyc" -delete
-
-echo "✅ Cleanup complete!"
+./scripts/clean.sh "$@"
 '''
 
 [tasks.clean-all]
 description = "Clean all including venv"
-depends = ["clean"]
 run = '''
 #!/usr/bin/env bash
 set -euo pipefail
 
-echo "🧹 Cleaning venv..."
-rm -rf .venv/
-
-echo "✅ All clean!"
+./scripts/clean-all.sh "$@"
 '''
