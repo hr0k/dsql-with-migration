@@ -2,6 +2,7 @@
 # エミュレーター側の制約で、マイグレーションは今のところ途中で止まる（既知の失敗、#47）:
 #   - message type 'P' is not supported（extended query protocol を受け付けない。aws/aws-emulator#698）
 #   - near "IF": syntax error（CREATE INDEX ASYNC IF NOT EXISTS を解釈できない）
+#   - no such function: now（ロックの期限に使う now() がない。1.0.1511 で確認）
 # 既知の失敗だけで止まったときはジョブを成功にし、それ以外（インストール・版の不一致・接続など）は失敗にする。
 # マージに必須のチェックではないので PR は止めない。既知の失敗が出なくなったら判定を外し、必須にする（ADR-0009）
 name: emulator
@@ -165,6 +166,7 @@ jobs:
           known=(
             "message type 'P' is not supported"
             'near "IF": syntax error'
+            'no such function: now'
           )
           unexpected=0
           {
