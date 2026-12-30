@@ -44,6 +44,12 @@ jobs:
         # 版を固定する（新しい検査ルールで、適用済みで直せない SQL が急に落ちないように）。上げるときは明示的に
         run: uvx dsql-lint@0.2.22 src/functions/infra/db_migration/migrations/*.sql
 
+      - name: Migration files (dsql_migrate check-files)
+        # バージョンの重複・ファイル名・空のファイル・文に分けられないファイルを DB なしで調べる
+        env:
+          PYTHONPATH: src/layers/common
+        run: uv run --no-sync python -m dsql_migrate check-files
+
       - name: Pytest
         run: uv run --no-sync pytest --cov=src --cov-report=term
 
