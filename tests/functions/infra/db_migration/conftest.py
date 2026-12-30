@@ -71,34 +71,3 @@ def _restore_log_levels():
     finally:
         for name, level in levels.items():
             logging.getLogger(name).setLevel(level)
-
-
-@pytest.fixture
-def mock_cursor(mocker):
-    """DB カーソルのモック（`with conn.cursor() as cursor` でも使える）"""
-    cursor = mocker.MagicMock(name="cursor")
-    cursor.__enter__.return_value = cursor
-    cursor.__exit__.return_value = False
-    return cursor
-
-
-@pytest.fixture
-def mock_conn(mocker, mock_cursor):
-    """DB 接続のモック（`with get_dsql_connection() as conn` でも使える）"""
-    conn = mocker.MagicMock(name="conn")
-    conn.__enter__.return_value = conn
-    conn.__exit__.return_value = False
-    conn.cursor.return_value = mock_cursor
-    return conn
-
-
-@pytest.fixture
-def make_migration(tmp_path):
-    """マイグレーションファイルを作り、get_migration_files() と同じ形の dict を返す"""
-
-    def _make(filename: str = "001_create_users.sql", sql: str = "CREATE TABLE users (id INT);\n") -> dict:
-        path = tmp_path / filename
-        path.write_text(sql, encoding="utf-8")
-        return {"version": path.stem.split("_")[0], "filename": path.name, "path": path}
-
-    return _make

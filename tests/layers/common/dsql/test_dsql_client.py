@@ -70,6 +70,18 @@ class TestGetDsqlConnection:
             autocommit=False,
         )
 
+    def test_arguments_override_environment(self, mocker, mock_env, mock_const):
+        """引数で渡した接続先とリージョンを環境変数より優先する（マイグレーションの CLI が別の環境を指すため）"""
+        _patch_settings(mocker, mock_env, mock_const)
+        mock_connect = mocker.patch("dsql.dsql_client.dsql_connector.connect")
+
+        from dsql.dsql_client import get_dsql_connection
+
+        get_dsql_connection(endpoint="other.dsql.ap-northeast-1.on.aws", region="ap-northeast-1")
+
+        assert mock_connect.call_args.kwargs["host"] == "other.dsql.ap-northeast-1.on.aws"
+        assert mock_connect.call_args.kwargs["region"] == "ap-northeast-1"
+
     def test_connection_with_endpoint_containing_port(self, mocker, mock_env, mock_const):
         """Test connection handles endpoint with port correctly"""
         # Arrange

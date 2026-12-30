@@ -220,15 +220,18 @@ SQL で DB マイグレーション履歴テーブルを簡易確認
 
 ### マイグレーションファイルの追加
 
-DB マイグレーションはフォワード型で行う。
+DB マイグレーションはフォワード型（前に進むだけ）で行う。ファイルは CLI（`python -m dsql_migrate`）で作る。
 
 ```bash
-# migrations/に新規SQLファイル作成
-# 例: 003_create_comments.sql
+# src/functions/infra/db_migration/migrations/<UTC の YYYYMMDDHHMMSS>_add_likes_to_posts.sql ができる
+PYTHONPATH=src/layers/common .venv/bin/python -m dsql_migrate new add_likes_to_posts
+
+# 中身を書いたら、DB なしで検査する（CI でも同じものを流す）
+PYTHONPATH=src/layers/common .venv/bin/python -m dsql_migrate check-files
 ```
 
 ```sql
--- DSQL制約: SERIAL, FOREIGN KEY, DEFAULT不可
+-- DSQL制約: SERIAL, FOREIGN KEY, DEFAULT不可。インデックスは CREATE INDEX ASYNC
 CREATE TABLE comments (
     id VARCHAR(36) PRIMARY KEY,
     post_id VARCHAR(36) NOT NULL,
@@ -237,11 +240,29 @@ CREATE TABLE comments (
 );
 ```
 
+- ファイル名は `YYYYMMDDHHMMSS_説明.sql`（説明は英小文字・数字・`_`）。バージョンは `_` より前で、文字列の順に流す（以前からある `001`〜`005` の後ろに日時形式が並ぶ）
+- **1 ファイル 1 DDL を勧める**。DSQL は 1 トランザクションに DDL を 1 つしか入れられないので、ファイルを文に分けて 1 文ずつ別のトランザクションで流す。途中で失敗したら、次はその文から続ける
+- **適用したファイルは書き換えない・消さない**。直すときは打ち消す新しいファイルを足す（書き換えるとチェックサムの違いで止まる）
+  - 1 文も流さずに失敗したファイルは、直して流し直せる
+  - 途中まで流して失敗したファイルは書き換えられない。失敗した文の原因を DB 側で取り除いて流し直すか、ファイルを戻して新しいファイルで直す
+- `CREATE INDEX ASYNC` は完了を待ってから次の文に進む。インデックスの作成が失敗したら `DROP INDEX` してから流し直す
+- 適用済みより古いバージョンのファイルが後から入ってきた（hotfix など）ときは、警告を出して流す
+- 同時に 2 つ流さないよう、`schema_migrations_lock` のロックを取ってから流す（期限つき。止まった実行のロックは期限が切れると引き継ぐ）
+
 ### DSQL の DB マイグレーション
 
-マイグレーションは**デプロイ時に自動実行**されます。通常は手動実行不要です。
+マイグレーションは**デプロイ時に自動実行**されます（今はカスタムリソースの Lambda から。中身は CLI と同じライブラリ）。
 
-トラブルシューティング時に手動実行する場合:
+手元から環境のクラスタに対して状態を見る・流すときは `scripts/migrate.sh` を使う（接続先・リージョンはスタックの出力から、AWS プロファイルは `samconfig/<env>.toml` から読む）。
+
+```bash
+./scripts/migrate.sh <env> status            # 適用済み・未適用・失敗の一覧
+./scripts/migrate.sh <env> status --check    # 未適用か失敗があれば終了コード 1
+./scripts/migrate.sh <env> apply --dry-run   # 流すものと文を出すだけ
+./scripts/migrate.sh <env> apply             # 流す（dev / stg / prd は環境名の入力で確かめる）
+```
+
+デプロイ済みの Lambda を手動で呼んで流す場合:
 
 ```bash
 mise dsql-migrate <your-env-name>

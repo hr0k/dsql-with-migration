@@ -19,6 +19,7 @@ simple query protocol で送る）に切り替える。エミュレーターが 
 
 import argparse
 import json
+import logging
 import os
 import sys
 from pathlib import Path
@@ -68,6 +69,8 @@ def main() -> int:
     sys.path[:0] = [str(MIGRATION_DIR), str(LAYER_DIR)]
 
     _use_emulator_connect(args.client_cursor)
+    # dsql_migrate は標準の logging に出す。どの文まで流れたかを試験のログに残す
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
 
     from modules.orchestrator import run_migrations  # noqa: PLC0415
 

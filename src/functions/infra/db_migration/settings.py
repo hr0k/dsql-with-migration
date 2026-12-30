@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -21,25 +21,7 @@ class EnvSettings(BaseSettings):
     STACK_NAME: str = Field(default="dsql-app", description="CloudFormationスタック名")
 
 
-class ConstSettings(BaseModel):
-    """定数設定（全てアッパースネークケース）"""
-
-    # マイグレーションステータス
-    MIGRATION_STATUS_SUCCESS: str = "success"
-    MIGRATION_STATUS_FAILED: str = "failed"
-
-    # ファイル処理
-    CHUNK_SIZE: int = 4096
-    TIMESTAMP_FORMAT: str = "%Y-%m-%d %H:%M:%S"
-
-    # リトライ設定
-    MAX_RETRY_ATTEMPTS: int = 5
-    INITIAL_BACKOFF_SECONDS: float = 0.25
-    MAX_BACKOFF_SECONDS: float = 3.0
-
-
 env = EnvSettings()
-const = ConstSettings()
 
 # 公開インターフェース
-__all__ = ["const", "env"]
+__all__ = ["env"]
