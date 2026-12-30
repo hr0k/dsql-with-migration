@@ -249,6 +249,7 @@ def db():
 @pytest.fixture(autouse=True)
 def _no_sleep(mocker):
     """やり直しの待ち時間をなくす"""
+    mocker.patch("dsql_migrate.runner.time.sleep")
     return mocker.patch("dsql_migrate.db.time.sleep")
 
 

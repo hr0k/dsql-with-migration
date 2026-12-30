@@ -204,7 +204,7 @@ PYTHONPATH=src/layers/common .venv/bin/python -m dsql_migrate check-files
 ```
 
 ```sql
--- DSQL制約: SERIAL, DEFAULT不可。インデックスは CREATE INDEX ASYNC
+-- DSQL制約: SERIAL, FOREIGN KEY, DEFAULT不可。インデックスは CREATE INDEX ASYNC
 CREATE TABLE comments (
     id VARCHAR(36) PRIMARY KEY,
     post_id VARCHAR(36) NOT NULL,

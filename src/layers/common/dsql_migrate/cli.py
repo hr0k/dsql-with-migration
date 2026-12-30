@@ -10,10 +10,10 @@
 
 import argparse
 import logging
-import os
 import sys
 from pathlib import Path
 
+from dsql.settings import env as dsql_env
 from dsql_migrate import files, runner
 from dsql_migrate.db import connect
 from dsql_migrate.errors import MigrationError
@@ -56,7 +56,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def _connect(args):
-    endpoint = args.endpoint or os.environ.get("DSQL_CLUSTER_ENDPOINT")
+    endpoint = args.endpoint or dsql_env.DSQL_CLUSTER_ENDPOINT  # 環境変数か .env
     if not endpoint:
         raise MigrationError("接続先がありません。--endpoint か環境変数 DSQL_CLUSTER_ENDPOINT を指定してください")
     return connect(endpoint=endpoint, region=args.region)

@@ -22,6 +22,9 @@ from dsql_migrate.splitter import SplitError
 logger = logging.getLogger(__name__)
 
 JOB_WAIT_TIMEOUT_SECONDS = 3600
+# 待ち直すまでの間隔（sys.wait_for_job がすぐ戻ったときに DB へ詰めて問い合わせないため）
+JOB_RETRY_INITIAL_SECONDS = 1.0
+JOB_RETRY_MAX_SECONDS = 30.0
 
 # sys.jobs の status（https://docs.aws.amazon.com/aurora-dsql/latest/userguide/working-with-create-index-async.html）
 _JOB_RUNNING = ("submitted", "processing")
@@ -130,6 +133,7 @@ def wait_for_job(conn, job_id: str, lock, timeout_seconds: int = JOB_WAIT_TIMEOU
     成功が返らなければ sys.jobs で状態を見て、まだ動いていれば待ち直す。
     """
     deadline = time.monotonic() + timeout_seconds
+    interval = JOB_RETRY_INITIAL_SECONDS
     while True:
         try:
             if run_in_transaction(conn, lambda cur: _call_wait_for_job(cur, job_id)):
@@ -150,9 +154,15 @@ def wait_for_job(conn, job_id: str, lock, timeout_seconds: int = JOB_WAIT_TIMEOU
         if status not in _JOB_RUNNING:
             raise MigrationError(f"非同期ジョブ {job_id} の状態がわかりません（sys.jobs: {status}）")
         if time.monotonic() >= deadline:
-            raise MigrationError(f"非同期ジョブ {job_id} が {timeout_seconds} 秒で終わりませんでした（{status}）")
-        logger.info("    ジョブ %s はまだ %s です。待ち直します", job_id, status)
+            raise MigrationError(
+                f"非同期ジョブ {job_id} が {timeout_seconds} 秒で終わりませんでした（{status}）。"
+                "ジョブは動き続けます。sys.jobs で終わったのを確かめてから流し直してください"
+                "（この文はもう一度流れるので、IF NOT EXISTS がなければ DROP INDEX してから）"
+            )
+        logger.info("    ジョブ %s はまだ %s です。%.0f 秒後に待ち直します", job_id, status, interval)
         lock.refresh()
+        time.sleep(interval)
+        interval = min(interval * 2, JOB_RETRY_MAX_SECONDS)
 
 
 def _apply_one(conn, item: PlanItem, lock, job_timeout_seconds: int) -> None:
