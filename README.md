@@ -67,7 +67,10 @@ example.toml というテンプレートを準備しているのでそれをコ�
 ```bash
 cp samconfig/example.toml samconfig/your-env-name.toml
 vim samconfig/your-env-name.toml  # profile, tagsを編集
+vim samconfig/envmap.yaml         # your-env-name の設定を足す（個人環境の項目（hr0k）をコピー）
 ```
+
+個人環境の名前は、英小文字で始まる英小文字・数字・ハイフン（2〜20 文字）にする。`dev` `stg` `prd` などの共有の環境の名前は含めない（削除スクリプトが受け付けない）。
 
 **環境構築は以上。**
 
@@ -97,10 +100,34 @@ feature ─(PR, squash)→ develop ─(PR, マージコミット)→ main
 | stg | main | main へのマージで自動 |
 | prd | main（切り戻しはリリースのタグ） | stg のあと、承認されたら自動 |
 
+| 環境 | DSQL クラスタ | 消し方 |
+|---|---|---|
+| 個人環境 | 自分専用（環境ごとに 1 つ）。壊してよい | `./scripts/destroy.sh <名前>` |
+| dev | 共有。develop の状態だけが入る | 消さない |
+| stg | 共有。main の状態だけが入る | 消さない |
+| prd | 本番。削除保護オン | 消さない |
+
+- 前方のみのマイグレーションの試し打ちは個人環境で行い、共有の DB（dev 以降）を汚さない
+- DSQL は使用量課金なので、個人ごとのクラスタでも費用は小さい
+- エミュレーターは制約が大きいので、使用感の確認には個人環境の実際の DSQL を使う
+
 - feature ブランチは develop へ PR を出す（squash）。リリースするときは develop から main へ PR を出す（マージコミット。develop と main の履歴をそろえるため）
 - main が更新されるたびに、前回のリリースからの変更点（マージされた PR の一覧）でリリースの下書きを作る。prd へのデプロイが承認されて成功すると、下書きが公開され、タグ（`vYYYY.MM.DD`、同じ日の 2 回目以降は `.2`）が打たれる。公開されたリリース ＝ 本番に出た版
 - どの環境も、決まったブランチからだけデプロイでき、同じコミットの CI（Lint & Test / SAM validate & build）が通っている必要がある（前方のみのマイグレーションなので、決まった流れ以外の版を共有の DB に入れないため）
 - 自動の流れで最新が出せなかったときは、Actions の **Release** を main で手動実行する
+
+#### 個人環境の削除
+
+```bash
+./scripts/destroy.sh <your-env-name>        # 確認で環境名を入力する（mise destroy <名前> でも同じ）
+./scripts/destroy.sh <your-env-name> --yes  # 確認を省く
+```
+
+- スタックを、DSQL クラスタのデータとバックアップの復旧ポイントも含めて削除する（元に戻せない）
+- 対象は `<環境名>-<ディレクトリ名>` のスタック。デプロイしたのと同じ名前のディレクトリで実行する（`STACK_NAME` は指定できない）
+- 共有の環境の名前は受け付けず、スタックの `Environment` パラメータが名前と一致しないときも消さない
+- KMS の鍵は削除の予約になる（猶予期間のあとに消える）
+- 削除には `sam delete` を使うので、デプロイで S3 にアップロードした成果物も消える（`deploy.sh` / `sync.sh` はスタックごとのプレフィックスに置く）
 
 #### 切り戻し（本番で問題が起きたとき）
 
@@ -225,6 +252,8 @@ mise dsql-migrate <your-env-name>
 **いずれ削除するため、この項目は非推奨です。DSQL で直接チェックすること。**
 
 **理由は、DSQL と互換性がかなりかけ離れておりあっても現状意味がないため。**
+
+流すときは `CREATE INDEX ASYNC` の `ASYNC` を外している（PostgreSQL にはない構文のため）。
 
 あくまでオプションで docker による Postgresql の環境を用意した。  
 DSQL とは仕様が異なるため、各自で構築した DSQL と直接接続して動作を確認する。

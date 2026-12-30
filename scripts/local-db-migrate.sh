@@ -24,6 +24,12 @@ if [ ! -f "$MIGRATION_PATH" ]; then
     exit 1
 fi
 
+# shellcheck source=scripts/lib/local-db.sh
+. scripts/lib/local-db.sh
+
 echo "🔧 Running migration: $MIGRATION_FILE"
-docker compose exec -T postgres psql -U postgres -d dsql_local -f "/docker-entrypoint-initdb.d/$MIGRATION_FILE"
+if ! run_local_sql "$MIGRATION_PATH"; then
+    echo "❌ Migration failed: $MIGRATION_FILE"
+    exit 1
+fi
 echo "✅ Migration completed"

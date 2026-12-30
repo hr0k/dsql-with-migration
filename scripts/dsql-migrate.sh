@@ -40,7 +40,8 @@ if [ ! -f "$CONFIG_FILE" ]; then
 fi
 
 # Get AWS profile from config file
-AWS_PROFILE=$(grep -E "^profile" "$CONFIG_FILE" | sed 's/#.*//' | sed 's/.*= *"\([^"]*\)".*/\1/')
+# profile の行がないとき、何も出さずに終わらないよう || true を付けて下で知らせる
+AWS_PROFILE=$(grep -E "^profile" "$CONFIG_FILE" | sed 's/#.*//' | sed 's/.*= *"\([^"]*\)".*/\1/' || true)
 
 if [ -z "$AWS_PROFILE" ]; then
     echo "❌ Error: Could not find AWS profile in ${CONFIG_FILE}"
@@ -58,12 +59,32 @@ echo ""
 echo "🔧 Running database migration..."
 echo ""
 
-aws lambda invoke \
+PAYLOAD_FILE=$(mktemp)
+trap 'rm "$PAYLOAD_FILE"' EXIT
+
+# aws lambda invoke は、関数の中で例外が出ても終了コード 0 を返すので、FunctionError を見る。
+# 読み取りの待ち時間は関数のタイムアウト（300 秒）より長くし、再試行はしない
+# （CLI の既定は 60 秒で打ち切って呼び直すため、マイグレーションが二重に動く）
+if ! FUNCTION_ERROR=$(AWS_MAX_ATTEMPTS=1 aws lambda invoke \
     --function-name "$FUNCTION_NAME" \
     --profile "$AWS_PROFILE" \
     --payload '{}' \
     --cli-binary-format raw-in-base64-out \
-    /dev/stdout | jq .
+    --cli-read-timeout 330 \
+    --query FunctionError \
+    --output text \
+    "$PAYLOAD_FILE"); then
+    echo "❌ Lambda を呼び出せませんでした（上の AWS CLI のエラーを確認してください）"
+    exit 1
+fi
 
+# 応答を表示する（JSON でない、または jq がない場合はそのまま）
+jq . "$PAYLOAD_FILE" 2>/dev/null || cat "$PAYLOAD_FILE"
 echo ""
+
+if [ "$FUNCTION_ERROR" != "None" ]; then
+    echo "❌ Migration failed (FunctionError: ${FUNCTION_ERROR})。詳しくは CloudWatch Logs の /aws/lambda/${FUNCTION_NAME} を確認してください"
+    exit 1
+fi
+
 echo "✅ Migration completed!"

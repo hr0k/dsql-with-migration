@@ -10,8 +10,8 @@ if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
 fi
 
 echo "🚀 Starting local PostgreSQL..."
-docker compose up -d postgres
-sleep 3
+# healthcheck が通るまで待つ
+docker compose up -d --wait postgres
 
 echo "✅ PostgreSQL is running on localhost:5432"
 echo "   Database: dsql_local"
