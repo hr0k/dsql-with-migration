@@ -31,8 +31,8 @@ flowchart LR
 
 ```mermaid
 flowchart TB
-    A["① 静的検査<br/>ruff（lint・format）／dsql-lint（マイグレーション SQL）／sam validate --lint<br/>shellcheck・actionlint（手元のみ）"]
-    B["② 単体テスト（pytest・モック）<br/>DSQL への接続・リトライ・SQL の組み立て・/hello"]
+    A["① 静的検査<br/>ruff（lint・format）／dsql-lint・check-files（マイグレーション）／sam validate --lint<br/>shellcheck・actionlint（手元のみ）"]
+    B["② 単体テスト（pytest・モック）<br/>DSQL への接続・リトライ・SQL の組み立て・/hello<br/>マイグレーション（偽の DSQL で 1 文ずつ・再開・ロック）"]
     C["③ ビルド<br/>sam build（arm64）"]
     D["④ 結合に近い試験（AWS Emulator）<br/>クラスタ作成 → マイグレーションを流す<br/>（エミュレーターの制約で今は途中で失敗する）"]
     E["⑤ デプロイ時<br/>カスタムリソースでマイグレーション → アプリ"]
@@ -42,8 +42,8 @@ flowchart TB
 
 | 層 | 何を確かめるか | どこで動くか | PR を止めるか |
 |---|---|---|---|
-| ① 静的検査 | コードの書き方、マイグレーション SQL が DSQL で通るか、テンプレートの誤り | PR と push の CI（Lint & Test / SAM validate & build）、手元 | 止める |
-| ② 単体テスト | 接続・リトライ・SQL の組み立て・API の応答（DB はモック） | PR と push の CI（Lint & Test）、手元（`mise test`） | 止める |
+| ① 静的検査 | コードの書き方、マイグレーション SQL が DSQL で通るか、マイグレーションファイルの重複・名前・分割、テンプレートの誤り | PR と push の CI（Lint & Test / SAM validate & build）、手元 | 止める |
+| ② 単体テスト | 接続・リトライ・SQL の組み立て・API の応答・マイグレーションの流し方（DB はモックか偽の DB） | PR と push の CI（Lint & Test）、手元（`mise test`） | 止める |
 | ③ ビルド | Lambda のパッケージが arm64 で作れるか | PR と push の CI（SAM validate & build） | 止める |
 | ④ エミュレーター | 実際の SQL をエミュレーターの DSQL に流せるか | Actions の試験ジョブ（`emulator.yml`） | 止めない |
 | ⑤ デプロイ時 | マイグレーションが流れ、その後アプリが入るか | dev / stg / prd へのデプロイ（CI から） | デプロイが失敗する |
@@ -61,7 +61,7 @@ flowchart TB
 
 | 項目 | 内容 | 対応 |
 |---|---|---|
-| マイグレーション本体の単体テスト | `db_migration/modules/`（ファイルの読み込み・適用の判定・実行・記録）にテストがない | マイグレーション CLI の作り直し（#17）で入れる |
+| マイグレーションの実機での確認 | `dsql_migrate` の単体テストは偽の DB で行う（1 文 1 トランザクション・再開・ロック・`CREATE INDEX ASYNC` の待ち）。実際の DSQL での動き（`sys.wait_for_job`・OCC の下でのロック・`ALTER TABLE ... ADD COLUMN`）は確かめていない | 個人環境で `scripts/migrate.sh` を流して確かめる |
 | シェルのテスト | `scripts/lib/test_dotenv.sh` が CI で動いていない | CI に足す |
 | 実機での自動 E2E | デプロイ後に API を呼んで確かめる仕組みがない | 掲示板 API（#32）で、個人環境や dev に対する API の確認を作る |
 | エミュレーターが通らない | 上の制約のため | aws/aws-emulator 側の修正を待つ。直ったら PR を止める扱いにする |
