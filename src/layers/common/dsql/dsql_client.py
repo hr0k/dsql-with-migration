@@ -61,23 +61,30 @@ def is_retryable_error(error: BaseException) -> bool:
     return isinstance(error, Exception) and dsql_connector.is_occ_error(error)
 
 
-def get_dsql_connection():
+def get_dsql_connection(endpoint: str | None = None, region: str | None = None):
     """Aurora DSQL接続を取得（IAM認証）
 
     IAM 認証トークンは aurora_dsql_psycopg が接続時に生成する（user が admin の場合は admin 用トークン）。
+
+    Parameters
+    ----------
+    endpoint : str, optional
+        接続先のエンドポイント。省略すると環境変数 DSQL_CLUSTER_ENDPOINT
+    region : str, optional
+        リージョン。省略すると環境変数 AWS_REGION
 
     Returns
     -------
     psycopg.Connection
         Aurora DSQL への接続
     """
-    endpoint = env.DSQL_CLUSTER_ENDPOINT
+    endpoint = endpoint or env.DSQL_CLUSTER_ENDPOINT
     host = endpoint.split(":")[0] if ":" in endpoint else endpoint
 
     try:
         return dsql_connector.connect(
             host=host,
-            region=env.AWS_REGION,
+            region=region or env.AWS_REGION,
             dbname=const.DB_NAME,
             user=const.DB_USER,
             token_duration_secs=const.DB_TOKEN_EXPIRY_SECONDS,
