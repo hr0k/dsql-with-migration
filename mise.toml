@@ -52,6 +52,15 @@ set -euo pipefail
 ./scripts/sync.sh "$@" --watch
 '''
 
+[tasks.destroy]
+description = "Delete a personal environment (usage: mise run destroy <name>)"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+
+./scripts/destroy.sh "$@"
+'''
+
 [tasks.dsql-token]
 description = "Generate DSQL auth token for DBeaver (usage: mise run dsql-token <env>)"
 run = '''

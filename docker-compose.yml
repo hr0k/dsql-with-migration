@@ -9,13 +9,12 @@ services:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"  # 固定のパスワードなので、手元からだけつなげる
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      # SQLの事前検証用にマイグレーションファイルをマウントする
-      - ./src/functions/infra/db_migration/migrations:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      # 初期化中の一時サーバー（ソケットのみ）を準備完了と見なさないよう、TCP で確かめる
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d dsql_local"]
       interval: 5s
       timeout: 5s
       retries: 5

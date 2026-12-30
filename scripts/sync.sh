@@ -43,7 +43,8 @@ DEPLOYMENT_VERSION=$(date +%s)
 readonly DEPLOYMENT_VERSION
 
 sam build
-sam sync --config-file "$CONFIG_FILE" --stack-name "$STACK_NAME" \
+# S3 の成果物はスタックごとに分ける（deploy.sh と同じ）
+sam sync --config-file "$CONFIG_FILE" --stack-name "$STACK_NAME" --s3-prefix "$STACK_NAME" \
     --parameter-overrides "Environment=$ENV DeploymentVersion=$DEPLOYMENT_VERSION" ${WATCH_MODE:+"$WATCH_MODE"}
 
 echo -e "${GREEN}✅ Synced: ${STACK_NAME}${NC}"

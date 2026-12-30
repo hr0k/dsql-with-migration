@@ -47,8 +47,10 @@ jobs:
       - name: Pytest
         run: uv run --no-sync pytest --cov=src --cov-report=term
 
-      - name: Shell tests (dotenv)
-        run: bash scripts/lib/test_dotenv.sh
+      - name: Shell tests
+        run: |
+          bash scripts/lib/test_dotenv.sh
+          bash scripts/lib/test_scripts.sh
 
       - name: shellcheck
         # 版を固定する（新しい版で検査が増えると、変更のないスクリプトでも CI が落ちるため）。上げるときは明示的に。
